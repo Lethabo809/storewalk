@@ -5,8 +5,13 @@ import * as THREE from "three";
 
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 import { INFO } from "@/data/productInfo";
+import { buildEnvironment, productGeometry, sizeOf } from "./storeEnv";
+
+const PHOTOS: Record<string, HTMLImageElement> = {};
+const LAST_CENTS: Record<string, number> = {};
 
 function drawLabel(canvas: HTMLCanvasElement, color: number, id: string, name: string, cents: number) {
+  LAST_CENTS[id] = cents;
   const g = canvas.getContext("2d")!;
   g.fillStyle = `#${color.toString(16).padStart(6, "0")}`;
   g.fillRect(0, 0, 256, 224);
@@ -15,7 +20,19 @@ function drawLabel(canvas: HTMLCanvasElement, color: number, id: string, name: s
   g.textAlign = "center";
   g.fillStyle = "#222";
   g.font = "72px sans-serif";
-  g.fillText(INFO[id]?.icon ?? "", 128, 90);
+  const photo = PHOTOS[id];
+  if (photo) {
+    const k = Math.max(200 / photo.width, 88 / photo.height);
+    g.save();
+    g.beginPath();
+    g.rect(28, 20, 200, 88);
+    g.clip();
+    g.drawImage(photo, 128 - (photo.width * k) / 2, 64 - (photo.height * k) / 2, photo.width * k, photo.height * k);
+    g.restore();
+    g.fillStyle = "#222";
+  } else {
+    g.fillText(INFO[id]?.icon ?? "", 128, 90);
+  }
   g.font = "bold 26px sans-serif";
   g.fillText(name, 128, 135, 210);
   g.fillStyle = "#1b5e20";
@@ -152,24 +169,7 @@ export default function Store() {
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     mount.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 1.2));
-    const sun = new THREE.DirectionalLight(0xffffff, 0.6);
-    sun.position.set(3, 6, 2);
-    scene.add(sun);
-
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 28),
-      new THREE.MeshLambertMaterial({ color: 0xdedede })
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(15, 0, -4);
-    scene.add(floor);
-    const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(40, 3, 0.2),
-      new THREE.MeshLambertMaterial({ color: 0xcfe8cf })
-    );
-    wall.position.set(15, 1.5, -15);
-    scene.add(wall);
+    buildEnvironment(scene, renderer);
 
     const selectable: THREE.Object3D[] = [];
     const plankMat = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
@@ -223,6 +223,13 @@ export default function Store() {
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
       labelsRef.current[p.id] = texture;
+      const img = new Image();
+      img.onload = () => {
+        PHOTOS[p.id] = img;
+        drawLabel(canvas, p.color, p.id, p.name, LAST_CENTS[p.id] ?? p.priceCents);
+        texture.needsUpdate = true;
+      };
+      img.src = `/products/${p.id}.jpg`;
       const label = new THREE.MeshLambertMaterial({ map: texture });
       const plain = new THREE.MeshLambertMaterial({ color: p.color });
       boxMats[p.id] = [label, label, plain, plain, label, plain];
@@ -231,12 +238,12 @@ export default function Store() {
       const product = byId.get(slot.productId);
       if (!product) continue;
       const item = new THREE.Mesh(
-        new THREE.BoxGeometry(0.4, 0.35, 0.4),
+        productGeometry(product.id),
         boxMats[product.id]
       );
       item.position.set(
         slot.aisle * 6 + slot.side * 2.2,
-        LEVEL_Y[slot.level] + 0.2,
+        LEVEL_Y[slot.level] + 0.025 + sizeOf(product.id)[1] / 2,
         1 - slot.bay * 2.5 - 0.85 + slot.index * 0.57
       );
       item.userData.productId = product.id;
