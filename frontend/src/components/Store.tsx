@@ -3,27 +3,26 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
-type Product = { name: string; price: number; weight: string };
+import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 
-const PRODUCTS: Product[] = [
-  { name: "Tomatoes", price: 24.99, weight: "500 g" },
-  { name: "Bananas", price: 22.99, weight: "1 kg" },
-  { name: "Green apples", price: 34.99, weight: "1 kg" },
-  { name: "Carrots", price: 19.99, weight: "1 kg" },
-  { name: "Spinach bunch", price: 14.99, weight: "250 g" },
-  { name: "Onions", price: 21.99, weight: "1 kg" },
-];
-const COLORS = [0xd9381e, 0xf2c94c, 0x7cb342, 0xf2994a, 0x2e7d32, 0xb08968];
+const LEVEL_Y = [0.4, 1.0, 1.6];
 
 export default function Store() {
   const mountRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef({ x: 0, y: 0 });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
-  const [selected, setSelected] = useState<Product | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [stock, setStock] = useState<Record<string, number>>(() =>
+    Object.fromEntries(PRODUCTS.map((p) => [p.id, p.stock]))
+  );
+  const boxesRef = useRef<{ mesh: THREE.Mesh; slotId: string; productId: string }[]>([]);
+  const selected = PRODUCTS.find((p) => p.id === selectedId) ?? null;
+  const inStock = selected ? stock[selected.id] : 0;
 
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
+    boxesRef.current = [];
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf4f1ea);
@@ -65,23 +64,32 @@ export default function Store() {
         const back = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.0, 2.3), backMat);
         back.position.set(side * 2.55, 1.0, z);
         scene.add(back);
-        [0.4, 1.0, 1.6].forEach((y, level) => {
+        LEVEL_Y.forEach((y) => {
           const plank = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 2.3), plankMat);
           plank.position.set(side * 2.2, y, z);
           scene.add(plank);
-          for (let k = 0; k < 4; k++) {
-            const idx = (i + level + k + (side > 0 ? 1 : 0)) % PRODUCTS.length;
-            const item = new THREE.Mesh(
-              new THREE.BoxGeometry(0.4, 0.35, 0.4),
-              new THREE.MeshLambertMaterial({ color: COLORS[idx] })
-            );
-            item.position.set(side * 2.2, y + 0.2, z - 0.85 + k * 0.57);
-            item.userData.product = PRODUCTS[idx];
-            scene.add(item);
-            selectable.push(item);
-          }
         });
       }
+    }
+
+    // Products: one box per slot, read from the data
+    const byId = new Map(PRODUCTS.map((p) => [p.id, p]));
+    for (const slot of SLOTS) {
+      const product = byId.get(slot.productId);
+      if (!product) continue;
+      const item = new THREE.Mesh(
+        new THREE.BoxGeometry(0.4, 0.35, 0.4),
+        new THREE.MeshLambertMaterial({ color: product.color })
+      );
+      item.position.set(
+        slot.side * 2.2,
+        LEVEL_Y[slot.level] + 0.2,
+        1 - slot.bay * 2.5 - 0.85 + slot.index * 0.57
+      );
+      item.userData.productId = product.id;
+      scene.add(item);
+      selectable.push(item);
+      boxesRef.current.push({ mesh: item, slotId: slot.id, productId: product.id });
     }
 
     // Look around + tap to select
@@ -114,8 +122,9 @@ export default function Store() {
           -((e.clientY - rect.top) / rect.height) * 2 + 1
         );
         ray.setFromCamera(ndc, camera);
-        const hit = ray.intersectObjects(selectable, false)[0];
-        setSelected(hit ? (hit.object.userData.product as Product) : null);
+        // hidden boxes must not be clickable
+        const hit = ray.intersectObjects(selectable.filter((o) => o.visible), false)[0];
+        setSelectedId(hit ? (hit.object.userData.productId as string) : null);
       }
       down = null;
     };
@@ -177,6 +186,18 @@ export default function Store() {
     };
   }, []);
 
+  // Whenever stock changes, show or hide boxes to match
+  useEffect(() => {
+    for (const box of boxesRef.current) {
+      box.mesh.visible = SLOT_RANK[box.slotId] < stock[box.productId];
+    }
+  }, [stock]);
+
+  const buyOne = (id: string) =>
+    setStock((s) => ({ ...s, [id]: Math.max(0, s[id] - 1) }));
+  const restock = (id: string) =>
+    setStock((s) => ({ ...s, [id]: PRODUCTS.find((p) => p.id === id)!.stock }));
+
   // On-screen joystick
   const R = 50;
   const moveStick = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -223,13 +244,28 @@ export default function Store() {
           boxShadow: "0 -4px 16px rgba(0,0,0,0.2)" }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>{selected.name}</div>
           <div style={{ margin: "6px 0 12px", color: "#444" }}>
-            R {selected.price.toFixed(2)} · {selected.weight}
+            R {(selected.priceCents / 100).toFixed(2)} · {selected.weight}
           </div>
-          <button onClick={() => setSelected(null)}
-            style={{ padding: "10px 16px", borderRadius: 8, border: "none",
-              background: "#1b5e20", color: "#fff", fontSize: 16 }}>
-            Close
-          </button>
+          <div style={{ marginBottom: 12, color: inStock > 0 ? "#1b5e20" : "#b71c1c", fontWeight: 600 }}>
+            {inStock > 0 ? `${inStock} in stock` : "Sold out"}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => buyOne(selected.id)} disabled={inStock === 0}
+              style={{ padding: "10px 16px", borderRadius: 8, border: "none",
+                background: inStock > 0 ? "#1b5e20" : "#9e9e9e", color: "#fff", fontSize: 16 }}>
+              Buy 1
+            </button>
+            <button onClick={() => restock(selected.id)}
+              style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #1b5e20",
+                background: "#fff", color: "#1b5e20", fontSize: 16 }}>
+              Restock
+            </button>
+            <button onClick={() => setSelectedId(null)}
+              style={{ padding: "10px 16px", borderRadius: 8, border: "none",
+                background: "#eee", color: "#333", fontSize: 16 }}>
+              Close
+            </button>
+          </div>
         </div>
       )}
     </div>
