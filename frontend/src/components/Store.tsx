@@ -522,22 +522,8 @@ export default function Store() {
     actionsRef.current = { returnItem };
   });
 
-  const placeOrder = async () => {
-    if (trolleyCount === 0) return;
-    try {
-      const res = await post("/api/orders", { client_id: clientIdRef.current });
-      const data = await res.json();
-      if (!res.ok) {
-        flash(data.detail ?? "Order failed");
-        return;
-      }
-      setOrderMsg(
-        `Order ${data.id} placed: ${data.item_count} item${data.item_count === 1 ? "" : "s"}, ${money(data.total_cents)}`
-      );
-      setTrolley({});
-    } catch {
-      flash("Can't reach the server");
-    }
+  const placeOrder = () => {
+    if (trolleyCount > 0) window.location.href = "/checkout";
   };
 
   const R = 50;
@@ -575,6 +561,9 @@ export default function Store() {
             </button>
           ))}
         </span>
+        <a href="/track" style={{ marginLeft: "auto", marginRight: 12, fontSize: 14, color: "#1b5e20" }}>
+          Track order
+        </a>
         <button onClick={() => { setShowTrolley(true); setOrderMsg(null); }}
           style={{ padding: "6px 12px", borderRadius: 8, border: "none",
             background: "#1b5e20", color: "#fff", fontSize: 14 }}>
@@ -766,7 +755,7 @@ export default function Store() {
             <button onClick={placeOrder} disabled={trolleyCount === 0}
               style={{ padding: "10px 16px", borderRadius: 8, border: "none",
                 background: trolleyCount > 0 ? "#1b5e20" : "#9e9e9e", color: "#fff", fontSize: 16 }}>
-              Place order
+              Checkout
             </button>
             <button onClick={() => { setShowTrolley(false); setOrderMsg(null); }}
               style={{ padding: "10px 16px", borderRadius: 8, border: "none",

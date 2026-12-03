@@ -8,6 +8,9 @@ type Order = {
   created_at: string;
   status: string;
   total_cents: number;
+  customer_name: string;
+  phone: string;
+  address: string;
   lines: { product_id: string; name: string; qty: number }[];
 };
 
@@ -124,7 +127,7 @@ export default function Admin() {
         <table style={{ borderCollapse: "collapse" }}>
           <thead>
             <tr>
-              {["Order", "Placed", "Items", "Total", "Status"].map((h) => (
+              {["Order", "Placed", "Customer", "Items", "Total", "Status"].map((h) => (
                 <th key={h} style={cell}>{h}</th>
               ))}
             </tr>
@@ -134,16 +137,18 @@ export default function Admin() {
               <tr key={o.id}>
                 <td style={cell}>{o.id}</td>
                 <td style={cell}>{new Date(o.created_at).toLocaleString("en-ZA")}</td>
+                <td style={cell}>{o.customer_name}<br />{o.phone}<br />{o.address}</td>
                 <td style={cell}>{o.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")}</td>
                 <td style={cell}>{money(o.total_cents)}</td>
                 <td style={cell}>
-                  <select style={{ ...input, width: 120 }} value={o.status}
+                  <select style={{ ...input, width: 160 }} value={o.status}
                     onChange={(e) =>
                       send("PATCH", `/api/admin/orders/${o.id.slice(1)}`, { status: e.target.value })
                     }>
-                    <option value="placed">placed</option>
-                    <option value="picking">picking</option>
-                    <option value="delivered">delivered</option>
+                    {["placed", "packing", "packed", "finding_driver", "driver_found", "collecting",
+                      "on_the_way", "delivered"].map((v) => (
+                      <option key={v} value={v}>{v.replaceAll("_", " ")}</option>
+                    ))}
                   </select>
                 </td>
               </tr>

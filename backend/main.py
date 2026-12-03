@@ -15,6 +15,8 @@ from sqlalchemy import (
     String,
     create_engine,
     delete,
+    inspect,
+    text,
     select,
     update,
 )
@@ -71,6 +73,9 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String, default="placed")
     item_count: Mapped[int] = mapped_column(Integer)
     total_cents: Mapped[int] = mapped_column(Integer)
+    customer_name: Mapped[str] = mapped_column(String, default="")
+    phone: Mapped[str] = mapped_column(String, default="")
+    address: Mapped[str] = mapped_column(String, default="")
     lines: Mapped[list["OrderLine"]] = relationship(
         back_populates="order", order_by="OrderLine.id"
     )
@@ -129,6 +134,13 @@ SEED = [
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    # create_all does not add columns to a table that already exists
+    have = {c["name"] for c in inspect(engine).get_columns("orders")}
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE orders SET status = 'packing' WHERE status = 'picking'"))
+        for column in ("customer_name", "phone", "address"):
+            if column not in have:
+                conn.execute(text(f"ALTER TABLE orders ADD COLUMN {column} VARCHAR NOT NULL DEFAULT ''"))
     with SessionLocal() as db:
         for pid, name, price, weight in SEED:
             if db.get(Product, pid) is not None:
@@ -153,7 +165,11 @@ class TrolleyChange(BaseModel):
 
 
 class OrderRequest(BaseModel):
+    model_config = {"str_strip_whitespace": True}
     client_id: str
+    customer_name: str = Field(min_length=2, max_length=80)
+    phone: str = Field(pattern=r"^\+?[0-9 ]{9,15}$")
+    address: str = Field(min_length=5, max_length=200)
 
 
 SOCKETS: set[WebSocket] = set()
@@ -191,6 +207,9 @@ def order_dict(order: Order) -> dict:
         "status": order.status,
         "item_count": order.item_count,
         "total_cents": order.total_cents,
+        "customer_name": order.customer_name,
+        "phone": order.phone,
+        "address": order.address,
         "lines": [
             {
                 "product_id": line.product_id,
@@ -351,6 +370,9 @@ async def place_order(body: OrderRequest):
             raise HTTPException(400, "Your trolley is empty")
         order = Order(
             status="placed",
+            customer_name=body.customer_name,
+            phone=body.phone,
+            address=body.address,
             created_at=now(),
             item_count=sum(item.qty for item, _ in rows),
             total_cents=sum(item.qty * product.price_cents for item, product in rows),
@@ -399,7 +421,8 @@ class StockChange(BaseModel):
 
 
 class StatusChange(BaseModel):
-    status: Literal["placed", "picking", "delivered"]
+    status: Literal["placed", "packing", "packed", "finding_driver",
+                    "driver_found", "collecting", "on_the_way", "delivered"]
 
 
 def price_list(db) -> dict[str, int]:
@@ -449,3 +472,13 @@ def set_status(order_id: int, body: StatusChange):
         order.status = body.status
         db.commit()
         return order_dict(order)
+
+
+# Public tracking: returns the status only, no customer details
+@app.get("/api/orders/{order_id}/status")
+def order_status(order_id: int):
+    with SessionLocal() as db:
+        order = db.get(Order, order_id)
+        if order is None:
+            raise HTTPException(404, "Unknown order")
+        return {"status": order.status}
