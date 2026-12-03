@@ -15,7 +15,6 @@ from sqlalchemy import (
     String,
     create_engine,
     delete,
-    func,
     select,
     update,
 )
@@ -95,25 +94,56 @@ SEED = [
     ("p4", "Carrots", 1999, "1 kg"),
     ("p5", "Spinach bunch", 1499, "250 g"),
     ("p6", "Onions", 2199, "1 kg"),
+    ("m1", "Chicken pieces", 7999, "1 kg"),
+    ("m2", "Boerewors", 5999, "500 g"),
+    ("m3", "Oxtail", 18999, "1 kg"),
+    ("m4", "Beef steak", 9999, "500 g"),
+    ("m5", "Pork chops", 6499, "500 g"),
+    ("m6", "Hake fillets", 8999, "600 g"),
+    ("b1", "White bread", 1899, "700 g"),
+    ("b2", "Brown bread", 1799, "700 g"),
+    ("b3", "Bread rolls", 2499, "6 pack"),
+    ("b4", "Muffins", 3999, "4 pack"),
+    ("b5", "Croissants", 4999, "4 pack"),
+    ("b6", "Scones", 3499, "6 pack"),
+    ("d1", "Full cream milk", 3499, "2 L"),
+    ("d2", "Amasi", 3999, "2 L"),
+    ("d3", "Cheddar cheese", 8999, "800 g"),
+    ("d4", "Yoghurt", 2999, "1 kg"),
+    ("d5", "Butter", 5999, "500 g"),
+    ("d6", "Eggs", 5499, "18 pack"),
+    ("f1", "Frozen chips", 4499, "1 kg"),
+    ("f2", "Frozen veg", 3499, "1 kg"),
+    ("f3", "Fish fingers", 5999, "400 g"),
+    ("f4", "Ice cream", 6999, "2 L"),
+    ("f5", "Frozen pizza", 7499, "500 g"),
+    ("f6", "Chicken nuggets", 6499, "400 g"),
+    ("g1", "Maize meal", 5999, "5 kg"),
+    ("g2", "Rice", 4499, "2 kg"),
+    ("g3", "Pasta", 1699, "500 g"),
+    ("g4", "Cooking oil", 6999, "2 L"),
+    ("g5", "Sugar", 5499, "2.5 kg"),
+    ("g6", "Baked beans", 1599, "410 g"),
 ]
 
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
-        if db.scalar(select(func.count()).select_from(Product)) == 0:
-            for pid, name, price, weight in SEED:
-                db.add(
-                    Product(
-                        id=pid,
-                        name=name,
-                        price_cents=price,
-                        weight=weight,
-                        stock=8,
-                        initial_stock=8,
-                    )
+        for pid, name, price, weight in SEED:
+            if db.get(Product, pid) is not None:
+                continue
+            db.add(
+                Product(
+                    id=pid,
+                    name=name,
+                    price_cents=price,
+                    weight=weight,
+                    stock=8,
+                    initial_stock=8,
                 )
-            db.commit()
+            )
+        db.commit()
 
 
 class TrolleyChange(BaseModel):

@@ -40,6 +40,7 @@ export default function Store() {
   const trayItemsRef = useRef<THREE.Mesh[]>([]);
   const flyRef = useRef<((from: THREE.Vector3, to: THREE.Vector3, color: number) => void) | null>(null);
   const pickPosRef = useRef<THREE.Vector3 | null>(null);
+  const walkRef = useRef<(x: number) => void>(() => {});
   const actionsRef = useRef<{ returnItem: (id: string, from: THREE.Vector3) => void }>({
     returnItem: () => {},
   });
@@ -138,34 +139,59 @@ export default function Store() {
     scene.add(sun);
 
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(10, 30),
+      new THREE.PlaneGeometry(40, 28),
       new THREE.MeshLambertMaterial({ color: 0xdedede })
     );
     floor.rotation.x = -Math.PI / 2;
-    floor.position.z = -4;
+    floor.position.set(15, 0, -4);
     scene.add(floor);
     const wall = new THREE.Mesh(
-      new THREE.BoxGeometry(10, 3, 0.2),
+      new THREE.BoxGeometry(40, 3, 0.2),
       new THREE.MeshLambertMaterial({ color: 0xcfe8cf })
     );
-    wall.position.set(0, 1.5, -13.5);
+    wall.position.set(15, 1.5, -15);
     scene.add(wall);
 
     const selectable: THREE.Object3D[] = [];
     const plankMat = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
     const backMat = new THREE.MeshLambertMaterial({ color: 0xa1887f });
-    for (const side of [-1, 1]) {
+    const bakeMat = new THREE.MeshLambertMaterial({ color: 0xffe0b2 });
+    const dairyMat = new THREE.MeshLambertMaterial({ color: 0xbbdefb });
+    const frozenMat = new THREE.MeshLambertMaterial({ color: 0xb2ebf2 });
+    const pantryMat = new THREE.MeshLambertMaterial({ color: 0xc5e1a5 });
+    const meatMat = new THREE.MeshLambertMaterial({ color: 0xeceff1 });
+    for (const [ax, side] of [[0, -1], [0, 1], [6, -1], [6, 1], [12, -1], [12, 1], [18, -1], [18, 1], [24, -1], [24, 1], [30, -1], [30, 1]]) {
       for (let i = 0; i < 6; i++) {
         const z = 1 - i * 2.5;
-        const back = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.0, 2.3), backMat);
-        back.position.set(side * 2.55, 1.0, z);
+        const back = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.0, 2.3), ax === 0 ? backMat : ax === 6 ? meatMat : ax === 12 ? bakeMat : ax === 18 ? dairyMat : ax === 24 ? frozenMat : pantryMat);
+        back.position.set(ax + side * 2.55, 1.0, z);
         scene.add(back);
         LEVEL_Y.forEach((y) => {
           const plank = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 2.3), plankMat);
-          plank.position.set(side * 2.2, y, z);
+          plank.position.set(ax + side * 2.2, y, z);
           scene.add(plank);
         });
       }
+    }
+
+    for (const [text, x] of [["1 · Fruit & Veg", 0], ["2 · Meat & Fish", 6], ["3 · Bakery", 12], ["4 · Dairy", 18], ["5 · Frozen", 24], ["6 · Pantry", 30]] as const) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 128;
+      const g = canvas.getContext("2d")!;
+      g.fillStyle = "#1b5e20";
+      g.fillRect(0, 0, 512, 128);
+      g.fillStyle = "#fff";
+      g.font = "bold 52px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(text, 256, 64);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.4, 0.6),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas) })
+      );
+      sign.position.set(x, 2.5, 2.2);
+      scene.add(sign);
     }
 
     const byId = new Map(PRODUCTS.map((p) => [p.id, p]));
@@ -177,7 +203,7 @@ export default function Store() {
         new THREE.MeshLambertMaterial({ color: product.color })
       );
       item.position.set(
-        slot.side * 2.2,
+        slot.aisle * 6 + slot.side * 2.2,
         LEVEL_Y[slot.level] + 0.2,
         1 - slot.bay * 2.5 - 0.85 + slot.index * 0.57
       );
@@ -260,6 +286,16 @@ export default function Store() {
 
     let yaw = 0;
     let pitch = 0;
+    let path: { x: number; z: number }[] = [];
+    walkRef.current = (target) => {
+      const { x, z } = camera.position;
+      const from = z >= 2.5 ? x : Math.round(x / 6) * 6;
+      path = [{ x: from, z }, { x: from, z: 4 }, { x: target, z: 4 }, { x: target, z: 0 }];
+    };
+    // Open floor: the front and back passages, and inside each aisle
+    const walkable = (x: number, z: number) =>
+      x >= -1.4 && x <= 31.4 && z >= -14.5 && z <= 6 &&
+      (z >= 2.5 || z <= -13 || Math.abs(x - Math.round(x / 6) * 6) <= 1.4);
     let down: { x: number; y: number; t: number; moved: number } | null = null;
     const el = renderer.domElement;
     el.style.touchAction = "none";
@@ -338,10 +374,30 @@ export default function Store() {
       const speed = 2.2;
       const fwd = -iy * speed * dt;
       const strafe = ix * speed * dt;
-      camera.position.x += -Math.sin(yaw) * fwd + Math.cos(yaw) * strafe;
-      camera.position.z += -Math.cos(yaw) * fwd - Math.sin(yaw) * strafe;
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -1.4, 1.4);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -12.8, 5.5);
+      if (ix || iy) path = []; // joystick or keys take over
+      if (path.length) {
+        const dx = path[0].x - camera.position.x;
+        const dz = path[0].z - camera.position.z;
+        const dist = Math.hypot(dx, dz);
+        const step = 4 * dt;
+        if (dist <= step) {
+          camera.position.x = path[0].x;
+          camera.position.z = path[0].z;
+          path.shift();
+          if (!path.length) yaw = 0;
+        } else {
+          camera.position.x += (dx / dist) * step;
+          camera.position.z += (dz / dist) * step;
+          const turn = Math.atan2(-dx, -dz) - yaw;
+          yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 8);
+          pitch = 0;
+        }
+      } else {
+        const nx = camera.position.x - Math.sin(yaw) * fwd + Math.cos(yaw) * strafe;
+        const nz = camera.position.z - Math.cos(yaw) * fwd - Math.sin(yaw) * strafe;
+        if (walkable(nx, camera.position.z)) camera.position.x = nx;
+        if (walkable(camera.position.x, nz)) camera.position.z = nz;
+      }
       camera.rotation.set(pitch, yaw, 0);
       for (let i = flies.length - 1; i >= 0; i--) {
         const f = flies[i];
@@ -510,7 +566,14 @@ export default function Store() {
         background: "rgba(255,255,255,0.85)", fontWeight: 700, color: "#1b5e20",
         display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span>
-          StoreWalk <span style={{ fontWeight: 400, color: "#555" }}>· Fresh produce</span>
+          StoreWalk
+          {([["Produce", 0], ["Meat & fish", 6], ["Bakery", 12], ["Dairy", 18], ["Frozen", 24], ["Pantry", 30]] as const).map(([label, x]) => (
+            <button key={label} onClick={() => walkRef.current(x)}
+              style={{ marginLeft: 8, padding: "4px 10px", borderRadius: 8, fontSize: 13,
+                border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20" }}>
+              {label}
+            </button>
+          ))}
         </span>
         <button onClick={() => { setShowTrolley(true); setOrderMsg(null); }}
           style={{ padding: "6px 12px", borderRadius: 8, border: "none",
