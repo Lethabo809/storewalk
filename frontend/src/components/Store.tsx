@@ -4,6 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
+import { INFO } from "@/data/productInfo";
+
+function drawLabel(canvas: HTMLCanvasElement, color: number, id: string, name: string, cents: number) {
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = `#${color.toString(16).padStart(6, "0")}`;
+  g.fillRect(0, 0, 256, 224);
+  g.fillStyle = "#fff";
+  g.fillRect(16, 16, 224, 192);
+  g.textAlign = "center";
+  g.fillStyle = "#222";
+  g.font = "72px sans-serif";
+  g.fillText(INFO[id]?.icon ?? "", 128, 90);
+  g.font = "bold 26px sans-serif";
+  g.fillText(name, 128, 135, 210);
+  g.fillStyle = "#1b5e20";
+  g.font = "bold 40px sans-serif";
+  g.fillText(`R ${(cents / 100).toFixed(2)}`, 128, 188, 210);
+}
 
 const LEVEL_Y = [0.4, 1.0, 1.6];
 
@@ -56,6 +74,7 @@ export default function Store() {
   const [pendingReturn, setPendingReturn] = useState<string | null>(null);
   const [addQty, setAddQty] = useState(1);
   const returnPosRef = useRef<THREE.Vector3 | null>(null);
+  const labelsRef = useRef<Record<string, THREE.CanvasTexture>>({});
   const boxesRef = useRef<{ mesh: THREE.Mesh; slotId: string; productId: string }[]>([]);
   const [prices, setPrices] = useState<Record<string, number>>({});
   const priceOf = (p: { id: string; priceCents: number }) => prices[p.id] ?? p.priceCents;
@@ -195,12 +214,25 @@ export default function Store() {
     }
 
     const byId = new Map(PRODUCTS.map((p) => [p.id, p]));
+    const boxMats: Record<string, THREE.Material[]> = {};
+    for (const p of PRODUCTS) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 224;
+      drawLabel(canvas, p.color, p.id, p.name, p.priceCents);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      labelsRef.current[p.id] = texture;
+      const label = new THREE.MeshLambertMaterial({ map: texture });
+      const plain = new THREE.MeshLambertMaterial({ color: p.color });
+      boxMats[p.id] = [label, label, plain, plain, label, plain];
+    }
     for (const slot of SLOTS) {
       const product = byId.get(slot.productId);
       if (!product) continue;
       const item = new THREE.Mesh(
         new THREE.BoxGeometry(0.4, 0.35, 0.4),
-        new THREE.MeshLambertMaterial({ color: product.color })
+        boxMats[product.id]
       );
       item.position.set(
         slot.aisle * 6 + slot.side * 2.2,
@@ -431,6 +463,15 @@ export default function Store() {
       mount.removeChild(el);
     };
   }, []);
+
+  useEffect(() => {
+    for (const p of PRODUCTS) {
+      const texture = labelsRef.current[p.id];
+      if (!texture) continue;
+      drawLabel(texture.image as HTMLCanvasElement, p.color, p.id, p.name, prices[p.id] ?? p.priceCents);
+      texture.needsUpdate = true;
+    }
+  }, [prices]);
 
   useEffect(() => {
     for (const box of boxesRef.current) {
@@ -670,7 +711,16 @@ export default function Store() {
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 20,
           background: "#fff", borderTopLeftRadius: 16, borderTopRightRadius: 16,
           boxShadow: "0 -4px 16px rgba(0,0,0,0.2)" }}>
-          <div style={{ fontSize: 20, fontWeight: 700 }}>{selected.name}</div>
+          <div key={selected.id} style={{ position: "relative", width: 96, height: 96, borderRadius: 12,
+            overflow: "hidden", display: "grid", placeItems: "center", fontSize: 56, marginBottom: 8,
+            background: "#f1f1f1" }}>
+            {INFO[selected.id]?.icon}
+            <img src={`/products/${selected.id}.jpg`} alt={selected.name}
+              onError={(e) => { e.currentTarget.style.display = "none"; }}
+              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 700, color: "#222" }}>{selected.name}</div>
+          <div style={{ color: "#555", marginTop: 4 }}>{INFO[selected.id]?.about}</div>
           <div style={{ margin: "6px 0 12px", color: "#444" }}>
             {money(priceOf(selected))} · {selected.weight}
           </div>
