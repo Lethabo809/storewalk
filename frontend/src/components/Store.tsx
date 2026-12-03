@@ -7,9 +7,42 @@ import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 
 const LEVEL_Y = [0.4, 1.0, 1.6];
 
+const api = (path: string, init?: RequestInit) =>
+  fetch(`http://${window.location.hostname}:8000${path}`, init);
+
+const post = (path: string, body: object) =>
+  api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+function getClientId() {
+  let id = sessionStorage.getItem("storewalk-client");
+  if (!id) {
+    id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    sessionStorage.setItem("storewalk-client", id);
+  }
+  return id;
+}
+
+const trayMat = (color: number) => {
+  const m = new THREE.MeshLambertMaterial({ color });
+  m.depthTest = false;
+  return m;
+};
+
 export default function Store() {
   const mountRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef({ x: 0, y: 0 });
+  const clientIdRef = useRef("");
+  const trayRef = useRef<THREE.Group | null>(null);
+  const trayItemsRef = useRef<THREE.Mesh[]>([]);
+  const flyRef = useRef<((from: THREE.Vector3, to: THREE.Vector3, color: number) => void) | null>(null);
+  const pickPosRef = useRef<THREE.Vector3 | null>(null);
+  const actionsRef = useRef<{ returnItem: (id: string, from: THREE.Vector3) => void }>({
+    returnItem: () => {},
+  });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [stock, setStock] = useState<Record<string, number>>(() =>
@@ -18,15 +51,66 @@ export default function Store() {
   const [trolley, setTrolley] = useState<Record<string, number>>({});
   const [showTrolley, setShowTrolley] = useState(false);
   const [orderMsg, setOrderMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pendingReturn, setPendingReturn] = useState<string | null>(null);
+  const [addQty, setAddQty] = useState(1);
+  const returnPosRef = useRef<THREE.Vector3 | null>(null);
   const boxesRef = useRef<{ mesh: THREE.Mesh; slotId: string; productId: string }[]>([]);
   const selected = PRODUCTS.find((p) => p.id === selectedId) ?? null;
-  // What is still on the shelf = real stock minus what is already in the trolley
-  const available = (id: string) => stock[id] - (trolley[id] ?? 0);
+  const available = (id: string) => stock[id] ?? 0;
   const inStock = selected ? available(selected.id) : 0;
   const trolleyLines = PRODUCTS.filter((p) => (trolley[p.id] ?? 0) > 0);
   const trolleyCount = trolleyLines.reduce((n, p) => n + trolley[p.id], 0);
   const totalCents = trolleyLines.reduce((sum, p) => sum + p.priceCents * trolley[p.id], 0);
   const money = (cents: number) => `R ${(cents / 100).toFixed(2)}`;
+
+  const flash = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 4000);
+  };
+
+  useEffect(() => {
+    const id = getClientId();
+    clientIdRef.current = id;
+
+    api("/api/products")
+      .then((r) => r.json())
+      .then((rows: { id: string; stock: number }[]) =>
+        setStock((prev) => ({ ...prev, ...Object.fromEntries(rows.map((r) => [r.id, r.stock])) }))
+      )
+      .catch(() => {});
+
+    api(`/api/trolley/${id}`)
+      .then((r) => r.json())
+      .then((d: { trolley: Record<string, number> }) => setTrolley(d.trolley))
+      .catch(() => {});
+
+    let ws: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout>;
+    let closed = false;
+    const connect = () => {
+      ws = new WebSocket(`ws://${window.location.hostname}:8000/ws`);
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === "stock") setStock(msg.stock);
+        if (msg.type === "expired" && msg.client_ids.includes(id)) {
+          setTrolley({});
+          setNotice("Your trolley timed out and the items went back on the shelf");
+          setTimeout(() => setNotice(null), 4000);
+        }
+      };
+      ws.onclose = () => {
+        if (!closed) timer = setTimeout(connect, 2000);
+      };
+    };
+    connect();
+
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      ws?.close();
+    };
+  }, []);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -38,6 +122,7 @@ export default function Store() {
     const camera = new THREE.PerspectiveCamera(70, mount.clientWidth / mount.clientHeight, 0.1, 100);
     camera.rotation.order = "YXZ";
     camera.position.set(0, 1.6, 5);
+    scene.add(camera);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -48,7 +133,6 @@ export default function Store() {
     sun.position.set(3, 6, 2);
     scene.add(sun);
 
-    // Floor and back wall
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(10, 30),
       new THREE.MeshLambertMaterial({ color: 0xdedede })
@@ -63,7 +147,6 @@ export default function Store() {
     wall.position.set(0, 1.5, -13.5);
     scene.add(wall);
 
-    // Shelves on both sides of the aisle
     const selectable: THREE.Object3D[] = [];
     const plankMat = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
     const backMat = new THREE.MeshLambertMaterial({ color: 0xa1887f });
@@ -81,7 +164,6 @@ export default function Store() {
       }
     }
 
-    // Products: one box per slot, read from the data
     const byId = new Map(PRODUCTS.map((p) => [p.id, p]));
     for (const slot of SLOTS) {
       const product = byId.get(slot.productId);
@@ -101,7 +183,77 @@ export default function Store() {
       boxesRef.current.push({ mesh: item, slotId: slot.id, productId: product.id });
     }
 
-    // Look around + tap to select
+    const tray = new THREE.Group();
+    tray.position.set(0, -0.62, -1.15);
+    tray.rotation.x = 0.45;
+    const addPart = (w: number, h: number, d: number, x: number, y: number, z: number, color: number, order: number) => {
+      const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), trayMat(color));
+      part.position.set(x, y, z);
+      part.renderOrder = order;
+      tray.add(part);
+    };
+    addPart(1.0, 0.04, 0.6, 0, 0, 0, 0xcfd8dc, 999);
+    for (const y of [0.1, 0.2, 0.3]) {
+      addPart(1.0, 0.03, 0.03, 0, y, -0.3, 0xb0bec5, 1000);
+      for (const sx of [-0.5, 0.5]) addPart(0.03, 0.03, 0.6, sx, y, 0, 0xb0bec5, 1000);
+    }
+    for (const x of [-0.4, -0.2, 0, 0.2, 0.4]) addPart(0.02, 0.3, 0.02, x, 0.15, -0.3, 0xb0bec5, 1000);
+    for (const sx of [-0.5, 0.5]) {
+      for (const z of [-0.3, -0.1, 0.1]) addPart(0.02, 0.3, 0.02, sx, 0.15, z, 0xb0bec5, 1000);
+    }
+    for (const sx of [-0.45, 0.45]) addPart(0.04, 0.34, 0.04, sx, 0.17, 0.3, 0xd32f2f, 1000);
+    addPart(1.0, 0.05, 0.05, 0, 0.34, 0.3, 0xd32f2f, 1000);
+    const skin = 0xe0ac84;
+    const addMesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+      const m = new THREE.Mesh(geo, trayMat(color));
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, rz);
+      m.renderOrder = 1002;
+      parent.add(m);
+      return m;
+    };
+    const makeHand = (sx: number) => {
+      const hand = new THREE.Group();
+      hand.position.set(sx, 0.39, 0.3);
+      const palm = addMesh(hand, new THREE.SphereGeometry(1, 16, 12), skin, 0, 0, 0.02);
+      palm.scale.set(0.065, 0.022, 0.06);
+      for (let i = 0; i < 4; i++) {
+        const fx = -0.045 + i * 0.03;
+        addMesh(hand, new THREE.CapsuleGeometry(0.013, 0.02, 4, 8), skin, fx, -0.01, -0.03, Math.PI / 2);
+        addMesh(hand, new THREE.CapsuleGeometry(0.013, 0.03, 4, 8), skin, fx, -0.04, -0.04);
+      }
+      const inward = sx < 0 ? 1 : -1;
+      addMesh(hand, new THREE.CapsuleGeometry(0.016, 0.035, 4, 8), skin, inward * 0.06, -0.035, 0.045, 0, 0, Math.PI / 2);
+      addMesh(hand, new THREE.CapsuleGeometry(0.04, 0.18, 4, 10), skin, 0, -0.035, 0.17, Math.PI / 2 + 0.2);
+      addMesh(hand, new THREE.CapsuleGeometry(0.05, 0.3, 4, 10), 0x37474f, 0, -0.105, 0.52, Math.PI / 2 + 0.2);
+      tray.add(hand);
+    };
+    makeHand(-0.3);
+    makeHand(0.3);
+    for (const sx of [-0.4, 0.4]) {
+      for (const sz of [-0.22, 0.22]) {
+        addPart(0.03, 0.3, 0.03, sx, -0.17, sz, 0x546e7a, 999);
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 12), trayMat(0x212121));
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(sx, -0.36, sz);
+        wheel.renderOrder = 999;
+        tray.add(wheel);
+      }
+    }
+    camera.add(tray);
+    trayRef.current = tray;
+
+    const flies: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
+    flyRef.current = (from, to, color) => {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.26, 0.3),
+        new THREE.MeshLambertMaterial({ color })
+      );
+      mesh.position.copy(from);
+      scene.add(mesh);
+      flies.push({ mesh, from, to, t: 0 });
+    };
+
     let yaw = 0;
     let pitch = 0;
     let down: { x: number; y: number; t: number; moved: number } | null = null;
@@ -131,9 +283,21 @@ export default function Store() {
           -((e.clientY - rect.top) / rect.height) * 2 + 1
         );
         ray.setFromCamera(ndc, camera);
-        // hidden boxes must not be clickable
-        const hit = ray.intersectObjects(selectable.filter((o) => o.visible), false)[0];
-        setSelectedId(hit ? (hit.object.userData.productId as string) : null);
+        const pool = [...selectable.filter((o) => o.visible), ...trayItemsRef.current];
+        const hit = ray.intersectObjects(pool, false)[0];
+        if (hit && hit.object.userData.tray) {
+          returnPosRef.current = hit.object.getWorldPosition(new THREE.Vector3());
+          setSelectedId(null);
+          setPendingReturn(hit.object.userData.productId as string);
+        } else if (hit) {
+          pickPosRef.current = hit.object.getWorldPosition(new THREE.Vector3());
+          setPendingReturn(null);
+          setAddQty(1);
+          setSelectedId(hit.object.userData.productId as string);
+        } else {
+          setPendingReturn(null);
+          setSelectedId(null);
+        }
       }
       down = null;
     };
@@ -141,7 +305,6 @@ export default function Store() {
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
 
-    // Keyboard (for testing on a computer)
     const keys: Record<string, boolean> = {};
     const onKeyDown = (e: KeyboardEvent) => { keys[e.key.toLowerCase()] = true; };
     const onKeyUp = (e: KeyboardEvent) => { keys[e.key.toLowerCase()] = false; };
@@ -155,7 +318,6 @@ export default function Store() {
     };
     window.addEventListener("resize", onResize);
 
-    // Game loop
     let last = performance.now();
     let raf = 0;
     const tick = (now: number) => {
@@ -177,6 +339,18 @@ export default function Store() {
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, -1.4, 1.4);
       camera.position.z = THREE.MathUtils.clamp(camera.position.z, -12.8, 5.5);
       camera.rotation.set(pitch, yaw, 0);
+      for (let i = flies.length - 1; i >= 0; i--) {
+        const f = flies[i];
+        f.t = Math.min(1, f.t + dt / 0.4);
+        f.mesh.position.lerpVectors(f.from, f.to, f.t);
+        f.mesh.position.y += Math.sin(Math.PI * f.t) * 0.4;
+        if (f.t >= 1) {
+          scene.remove(f.mesh);
+          f.mesh.geometry.dispose();
+          (f.mesh.material as THREE.Material).dispose();
+          flies.splice(i, 1);
+        }
+      }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
@@ -190,43 +364,132 @@ export default function Store() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
+      flyRef.current = null;
+      trayRef.current = null;
+      trayItemsRef.current = [];
       renderer.dispose();
       mount.removeChild(el);
     };
   }, []);
 
-  // Whenever stock or the trolley changes, show or hide boxes to match
   useEffect(() => {
     for (const box of boxesRef.current) {
-      const left = stock[box.productId] - (trolley[box.productId] ?? 0);
+      const left = stock[box.productId] ?? 0;
       box.mesh.visible = SLOT_RANK[box.slotId] < left;
     }
-  }, [stock, trolley]);
+  }, [stock]);
 
-  const changeQty = (id: string, delta: number) =>
-    setTrolley((t) => {
-      const next = (t[id] ?? 0) + delta;
-      if (next < 0 || next > stock[id]) return t; // cannot go below 0 or above stock
-      return { ...t, [id]: next };
+  useEffect(() => {
+    const tray = trayRef.current;
+    if (!tray) return;
+    for (const m of trayItemsRef.current) {
+      tray.remove(m);
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    trayItemsRef.current = [];
+    const list: string[] = [];
+    for (const p of PRODUCTS) {
+      for (let i = 0; i < (trolley[p.id] ?? 0); i++) list.push(p.id);
+    }
+    list.slice(0, 15).forEach((pid, i) => {
+      const product = PRODUCTS.find((p) => p.id === pid)!;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.16), trayMat(product.color));
+      m.position.set(-0.4 + (i % 5) * 0.2, 0.1, -0.2 + Math.floor(i / 5) * 0.2);
+      m.userData = { productId: pid, tray: true };
+      m.renderOrder = 1001;
+      tray.add(m);
+      trayItemsRef.current.push(m);
     });
+  }, [trolley]);
 
-  // Simulated checkout: the order uses up real stock and the trolley empties
-  const placeOrder = () => {
-    if (trolleyCount === 0) return;
-    setStock((s) => {
-      const next = { ...s };
-      for (const p of trolleyLines) next[p.id] -= trolley[p.id];
-      return next;
-    });
-    setOrderMsg(`Order placed: ${trolleyCount} item${trolleyCount === 1 ? "" : "s"}, ${money(totalCents)}`);
-    setTrolley({});
+  const changeQty = async (id: string, delta: number, qty = 1): Promise<Record<string, number> | null> => {
+    try {
+      const res = await post(delta > 0 ? "/api/trolley/add" : "/api/trolley/remove", {
+        client_id: clientIdRef.current,
+        product_id: id,
+        qty,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        flash(data.detail ?? "Something went wrong");
+        return null;
+      }
+      setTrolley(data.trolley);
+      setStock(data.stock);
+      return data.stock as Record<string, number>;
+    } catch {
+      flash("Can't reach the server");
+      return null;
+    }
   };
 
-  // Test control: put a product's stock back to its starting amount
-  const restock = (id: string) =>
-    setStock((s) => ({ ...s, [id]: PRODUCTS.find((p) => p.id === id)!.stock }));
+  const addFromShelf = async (id: string, qty: number) => {
+    const after = await changeQty(id, 1, qty);
+    if (after && pickPosRef.current && trayRef.current && flyRef.current) {
+      const color = PRODUCTS.find((p) => p.id === id)!.color;
+      const to = trayRef.current.localToWorld(new THREE.Vector3(0, 0.1, 0));
+      flyRef.current(pickPosRef.current.clone(), to, color);
+    }
+  };
 
-  // On-screen joystick
+  const addOne = async (id: string) => {
+    const left = stock[id] ?? 0;
+    const source = boxesRef.current.find(
+      (b) => b.productId === id && SLOT_RANK[b.slotId] === left - 1
+    );
+    const after = await changeQty(id, 1, 1);
+    if (after && source && trayRef.current && flyRef.current) {
+      const color = PRODUCTS.find((p) => p.id === id)!.color;
+      const to = trayRef.current.localToWorld(new THREE.Vector3(0, 0.1, 0));
+      flyRef.current(source.mesh.position.clone(), to, color);
+    }
+  };
+
+  const returnItem = async (id: string, from: THREE.Vector3) => {
+    const after = await changeQty(id, -1);
+    if (!after) return;
+    const target = boxesRef.current.find(
+      (b) => b.productId === id && SLOT_RANK[b.slotId] === after[id] - 1
+    );
+    if (target && flyRef.current) {
+      const color = PRODUCTS.find((p) => p.id === id)!.color;
+      flyRef.current(from.clone(), target.mesh.position.clone(), color);
+    }
+  };
+
+  useEffect(() => {
+    actionsRef.current = { returnItem };
+  });
+
+  const placeOrder = async () => {
+    if (trolleyCount === 0) return;
+    try {
+      const res = await post("/api/orders", { client_id: clientIdRef.current });
+      const data = await res.json();
+      if (!res.ok) {
+        flash(data.detail ?? "Order failed");
+        return;
+      }
+      setOrderMsg(
+        `Order ${data.id} placed: ${data.item_count} item${data.item_count === 1 ? "" : "s"}, ${money(data.total_cents)}`
+      );
+      setTrolley({});
+    } catch {
+      flash("Can't reach the server");
+    }
+  };
+
+  const restock = async (id: string) => {
+    try {
+      const res = await post(`/api/products/${id}/restock`, {});
+      const data = await res.json();
+      if (res.ok) setStock(data.stock);
+    } catch {
+      flash("Can't reach the server");
+    }
+  };
+
   const R = 50;
   const moveStick = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -262,6 +525,60 @@ export default function Store() {
         </button>
       </div>
 
+      {notice && (
+        <div style={{ position: "absolute", zIndex: 5, top: 56, left: 16, right: 16, padding: "10px 14px",
+          borderRadius: 8, background: "#fff3e0", color: "#e65100", fontWeight: 600,
+          boxShadow: "0 2px 8px rgba(0,0,0,0.2)" }}>
+          {notice}
+        </div>
+      )}
+
+      {trolleyLines.length > 0 && !showTrolley && (
+        <div style={{ position: "absolute", top: 60, left: 12, minWidth: 190, maxWidth: 240,
+          maxHeight: "40%", overflow: "hidden", padding: "8px 10px", borderRadius: 10,
+          background: "rgba(255,255,255,0.9)", boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
+          pointerEvents: "none", fontSize: 13 }}>
+          <div style={{ fontWeight: 700, color: "#1b5e20", marginBottom: 4 }}>In your trolley</div>
+          {trolleyLines.map((p) => (
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "2px 0" }}>
+              <span style={{ width: 10, height: 10, borderRadius: 3, flexShrink: 0,
+                background: `#${p.color.toString(16).padStart(6, "0")}` }} />
+              <span style={{ flex: 1 }}>{p.name} × {trolley[p.id]}</span>
+              <span style={{ color: "#555" }}>{money(p.priceCents * trolley[p.id])}</span>
+              <button
+                onClick={() =>
+                  returnItem(
+                    p.id,
+                    trayRef.current
+                      ? trayRef.current.localToWorld(new THREE.Vector3(0, 0.1, 0))
+                      : new THREE.Vector3()
+                  )
+                }
+                style={{ pointerEvents: "auto", width: 24, height: 24, borderRadius: 6,
+                  border: "1px solid #b71c1c", background: "#fff", color: "#b71c1c",
+                  fontSize: 16, lineHeight: 1, padding: 0, cursor: "pointer" }}>
+                −
+              </button>
+              <button
+                onClick={() => addOne(p.id)}
+                disabled={(stock[p.id] ?? 0) === 0}
+                style={{ pointerEvents: "auto", width: 24, height: 24, borderRadius: 6,
+                  border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20",
+                  fontSize: 16, lineHeight: 1, padding: 0,
+                  cursor: (stock[p.id] ?? 0) === 0 ? "default" : "pointer",
+                  opacity: (stock[p.id] ?? 0) === 0 ? 0.4 : 1 }}>
+                +
+              </button>
+            </div>
+          ))}
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4,
+            paddingTop: 4, borderTop: "1px solid #ddd", fontWeight: 700 }}>
+            <span>Total</span>
+            <span>{money(totalCents)}</span>
+          </div>
+        </div>
+      )}
+
       <div
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); moveStick(e); }}
         onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) moveStick(e); }}
@@ -273,6 +590,35 @@ export default function Store() {
         <div style={{ position: "absolute", left: 40 + knob.x, top: 40 + knob.y, width: 40, height: 40,
           borderRadius: "50%", background: "rgba(27,94,32,0.85)" }} />
       </div>
+
+      {pendingReturn && !showTrolley && (
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 20,
+          background: "#fff", borderTopLeftRadius: 16, borderTopRightRadius: 16,
+          boxShadow: "0 -4px 16px rgba(0,0,0,0.2)" }}>
+          <div style={{ fontSize: 20, fontWeight: 700 }}>
+            Return {PRODUCTS.find((p) => p.id === pendingReturn)?.name}?
+          </div>
+          <div style={{ margin: "6px 0 12px", color: "#444" }}>
+            It goes back on the shelf and comes out of your trolley.
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              onClick={() => {
+                returnItem(pendingReturn, returnPosRef.current ?? new THREE.Vector3());
+                setPendingReturn(null);
+              }}
+              style={{ padding: "10px 16px", borderRadius: 8, border: "none",
+                background: "#b71c1c", color: "#fff", fontSize: 16 }}>
+              Return to shelf
+            </button>
+            <button onClick={() => setPendingReturn(null)}
+              style={{ padding: "10px 16px", borderRadius: 8, border: "none",
+                background: "#eee", color: "#333", fontSize: 16 }}>
+              Keep it
+            </button>
+          </div>
+        </div>
+      )}
 
       {selected && !showTrolley && (
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 20,
@@ -289,11 +635,36 @@ export default function Store() {
             )}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => changeQty(selected.id, 1)} disabled={inStock === 0}
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <button onClick={() => setAddQty((q) => Math.max(1, q - 1))}
+                style={{ width: 34, height: 34, borderRadius: 8, border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20", fontSize: 18 }}>−</button>
+              <span style={{ minWidth: 24, textAlign: "center", fontWeight: 600 }}>
+                {Math.max(1, Math.min(addQty, inStock))}
+              </span>
+              <button onClick={() => setAddQty((q) => Math.min(inStock, q + 1))}
+                disabled={addQty >= inStock}
+                style={{ width: 34, height: 34, borderRadius: 8, border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20", fontSize: 18 }}>+</button>
+            </div>
+            <button onClick={() => { addFromShelf(selected.id, Math.max(1, Math.min(addQty, inStock))); setAddQty(1); }} disabled={inStock === 0}
               style={{ padding: "10px 16px", borderRadius: 8, border: "none",
                 background: inStock > 0 ? "#1b5e20" : "#9e9e9e", color: "#fff", fontSize: 16 }}>
-              Add to trolley
+              Add {Math.max(1, Math.min(addQty, inStock))} to trolley
             </button>
+            {(trolley[selected.id] ?? 0) > 0 && (
+              <button
+                onClick={() =>
+                  returnItem(
+                    selected.id,
+                    trayRef.current
+                      ? trayRef.current.localToWorld(new THREE.Vector3(0, 0.1, 0))
+                      : new THREE.Vector3()
+                  )
+                }
+                style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #b71c1c",
+                  background: "#fff", color: "#b71c1c", fontSize: 16 }}>
+                Return one
+              </button>
+            )}
             <button onClick={() => restock(selected.id)}
               style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #1b5e20",
                 background: "#fff", color: "#1b5e20", fontSize: 16 }}>

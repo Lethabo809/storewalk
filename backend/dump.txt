@@ -1,0 +1,27 @@
+=== main.py ===
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI(title="StoreWalk API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+PRODUCTS = [
+    {"id": "p1", "name": "Tomatoes", "price_cents": 2499, "weight": "500 g", "stock": 8},
+    {"id": "p2", "name": "Bananas", "price_cents": 2299, "weight": "1 kg", "stock": 8},
+    {"id": "p3", "name": "Green apples", "price_cents": 3499, "weight": "1 kg", "stock": 8},
+    {"id": "p4", "name": "Carrots", "price_cents": 1999, "weight": "1 kg", "stock": 8},
+    {"id": "p5", "name": "Spinach bunch", "price_cents": 1499, "weight": "250 g", "stock": 8},
+    {"id": "p6", "name": "Onions", "price_cents": 2199, "weight": "1 kg", "stock": 8},
+]
+
+
+@app.get("/api/products")
+def list_products():
+    return PRODUCTS
+
