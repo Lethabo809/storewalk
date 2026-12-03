@@ -1,28 +1,119 @@
 import asyncio
-import time
+import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    create_engine,
+    delete,
+    func,
+    select,
+    update,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL",
+    "postgresql+psycopg://storewalk:storewalk@localhost:5432/storewalk",
+)
 TROLLEY_TTL = 600
 
-PRODUCTS = [
-    {"id": "p1", "name": "Tomatoes", "price_cents": 2499, "weight": "500 g", "stock": 8},
-    {"id": "p2", "name": "Bananas", "price_cents": 2299, "weight": "1 kg", "stock": 8},
-    {"id": "p3", "name": "Green apples", "price_cents": 3499, "weight": "1 kg", "stock": 8},
-    {"id": "p4", "name": "Carrots", "price_cents": 1999, "weight": "1 kg", "stock": 8},
-    {"id": "p5", "name": "Spinach bunch", "price_cents": 1499, "weight": "250 g", "stock": 8},
-    {"id": "p6", "name": "Onions", "price_cents": 2199, "weight": "1 kg", "stock": 8},
+engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+SessionLocal = sessionmaker(engine, expire_on_commit=False)
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Product(Base):
+    __tablename__ = "products"
+    __table_args__ = (CheckConstraint("stock >= 0", name="stock_not_negative"),)
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+    price_cents: Mapped[int] = mapped_column(Integer)
+    weight: Mapped[str] = mapped_column(String)
+    stock: Mapped[int] = mapped_column(Integer)
+    initial_stock: Mapped[int] = mapped_column(Integer)
+
+
+class Trolley(Base):
+    __tablename__ = "trolleys"
+    client_id: Mapped[str] = mapped_column(String, primary_key=True)
+    touched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class TrolleyItem(Base):
+    __tablename__ = "trolley_items"
+    client_id: Mapped[str] = mapped_column(
+        ForeignKey("trolleys.client_id", ondelete="CASCADE"), primary_key=True
+    )
+    product_id: Mapped[str] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    qty: Mapped[int] = mapped_column(Integer)
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    status: Mapped[str] = mapped_column(String, default="placed")
+    item_count: Mapped[int] = mapped_column(Integer)
+    total_cents: Mapped[int] = mapped_column(Integer)
+    lines: Mapped[list["OrderLine"]] = relationship(
+        back_populates="order", order_by="OrderLine.id"
+    )
+
+
+class OrderLine(Base):
+    __tablename__ = "order_lines"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    product_id: Mapped[str] = mapped_column(String)
+    name: Mapped[str] = mapped_column(String)
+    qty: Mapped[int] = mapped_column(Integer)
+    price_cents: Mapped[int] = mapped_column(Integer)
+    order: Mapped["Order"] = relationship(back_populates="lines")
+
+
+SEED = [
+    ("p1", "Tomatoes", 2499, "500 g"),
+    ("p2", "Bananas", 2299, "1 kg"),
+    ("p3", "Green apples", 3499, "1 kg"),
+    ("p4", "Carrots", 1999, "1 kg"),
+    ("p5", "Spinach bunch", 1499, "250 g"),
+    ("p6", "Onions", 2199, "1 kg"),
 ]
 
-INITIAL_STOCK = {p["id"]: p["stock"] for p in PRODUCTS}
-BY_ID = {p["id"]: p for p in PRODUCTS}
-TROLLEYS: dict[str, dict] = {}
-ORDERS: list[dict] = []
-SOCKETS: set[WebSocket] = set()
+
+def init_db() -> None:
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        if db.scalar(select(func.count()).select_from(Product)) == 0:
+            for pid, name, price, weight in SEED:
+                db.add(
+                    Product(
+                        id=pid,
+                        name=name,
+                        price_cents=price,
+                        weight=weight,
+                        stock=8,
+                        initial_stock=8,
+                    )
+                )
+            db.commit()
 
 
 class TrolleyChange(BaseModel):
@@ -35,16 +126,71 @@ class OrderRequest(BaseModel):
     client_id: str
 
 
-def shelf() -> dict[str, int]:
-    return {p["id"]: p["stock"] for p in PRODUCTS}
+SOCKETS: set[WebSocket] = set()
 
 
-def get_trolley(client_id: str) -> dict:
-    trolley = TROLLEYS.get(client_id)
+def shelf(db) -> dict[str, int]:
+    return {p.id: p.stock for p in db.scalars(select(Product))}
+
+
+def current_stock() -> dict[str, int]:
+    with SessionLocal() as db:
+        return shelf(db)
+
+
+def trolley_items(db, client_id: str) -> dict[str, int]:
+    rows = db.execute(
+        select(TrolleyItem.product_id, TrolleyItem.qty).where(TrolleyItem.client_id == client_id)
+    ).all()
+    return {pid: qty for pid, qty in rows}
+
+
+def touch_trolley(db, client_id: str) -> None:
+    trolley = db.get(Trolley, client_id)
     if trolley is None:
-        trolley = {"items": {}, "touched": time.time()}
-        TROLLEYS[client_id] = trolley
-    return trolley
+        db.add(Trolley(client_id=client_id, touched_at=now()))
+        db.flush()
+    else:
+        trolley.touched_at = now()
+
+
+def order_dict(order: Order) -> dict:
+    return {
+        "id": f"o{order.id}",
+        "created_at": order.created_at.isoformat(),
+        "status": order.status,
+        "item_count": order.item_count,
+        "total_cents": order.total_cents,
+        "lines": [
+            {
+                "product_id": line.product_id,
+                "name": line.name,
+                "qty": line.qty,
+                "price_cents": line.price_cents,
+            }
+            for line in order.lines
+        ],
+    }
+
+
+def release_expired() -> list[str]:
+    cutoff = now() - timedelta(seconds=TROLLEY_TTL)
+    released: list[str] = []
+    with SessionLocal() as db:
+        stale = db.scalars(select(Trolley.client_id).where(Trolley.touched_at < cutoff)).all()
+        for cid in stale:
+            items = db.execute(
+                select(TrolleyItem.product_id, TrolleyItem.qty).where(TrolleyItem.client_id == cid)
+            ).all()
+            for pid, qty in items:
+                db.execute(
+                    update(Product).where(Product.id == pid).values(stock=Product.stock + qty)
+                )
+            if items:
+                released.append(cid)
+            db.execute(delete(Trolley).where(Trolley.client_id == cid))
+        db.commit()
+    return released
 
 
 async def broadcast(message: dict) -> None:
@@ -58,23 +204,14 @@ async def broadcast(message: dict) -> None:
         SOCKETS.discard(ws)
 
 
-async def broadcast_stock() -> None:
-    await broadcast({"type": "stock", "stock": shelf()})
+async def broadcast_stock(stock: dict[str, int] | None = None) -> None:
+    await broadcast({"type": "stock", "stock": stock if stock is not None else current_stock()})
 
 
 async def expire_loop() -> None:
     while True:
         await asyncio.sleep(15)
-        now = time.time()
-        stale = [cid for cid, t in TROLLEYS.items() if now - t["touched"] > TROLLEY_TTL]
-        released = []
-        for cid in stale:
-            items = TROLLEYS[cid]["items"]
-            if items:
-                for pid, qty in items.items():
-                    BY_ID[pid]["stock"] += qty
-                released.append(cid)
-            del TROLLEYS[cid]
+        released = release_expired()
         if released:
             await broadcast({"type": "expired", "client_ids": released})
             await broadcast_stock()
@@ -82,6 +219,7 @@ async def expire_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    init_db()
     task = asyncio.create_task(expire_loop())
     yield
     task.cancel()
@@ -99,101 +237,185 @@ app.add_middleware(
 
 @app.get("/api/products")
 def list_products():
-    return PRODUCTS
+    with SessionLocal() as db:
+        return [
+            {
+                "id": p.id,
+                "name": p.name,
+                "price_cents": p.price_cents,
+                "weight": p.weight,
+                "stock": p.stock,
+            }
+            for p in db.scalars(select(Product).order_by(Product.id))
+        ]
 
 
 @app.get("/api/trolley/{client_id}")
-async def read_trolley(client_id: str):
-    trolley = get_trolley(client_id)
-    trolley["touched"] = time.time()
-    return {"trolley": trolley["items"]}
+def read_trolley(client_id: str):
+    with SessionLocal() as db:
+        if db.get(Trolley, client_id) is not None:
+            touch_trolley(db, client_id)
+            db.commit()
+        return {"trolley": trolley_items(db, client_id)}
 
 
 @app.post("/api/trolley/add")
 async def add_to_trolley(body: TrolleyChange):
-    product = BY_ID.get(body.product_id)
-    if product is None:
-        raise HTTPException(404, "Unknown product")
-    if product["stock"] <= 0:
-        raise HTTPException(409, "Someone just took the last one")
-    if product["stock"] < body.qty:
-        raise HTTPException(409, f"Only {product['stock']} left on the shelf")
-    trolley = get_trolley(body.client_id)
-    product["stock"] -= body.qty
-    trolley["items"][body.product_id] = trolley["items"].get(body.product_id, 0) + body.qty
-    trolley["touched"] = time.time()
-    await broadcast_stock()
-    return {"trolley": trolley["items"], "stock": shelf()}
+    with SessionLocal() as db:
+        if db.scalar(select(Product.id).where(Product.id == body.product_id)) is None:
+            raise HTTPException(404, "Unknown product")
+        result = db.execute(
+            update(Product)
+            .where(Product.id == body.product_id, Product.stock >= body.qty)
+            .values(stock=Product.stock - body.qty)
+        )
+        if result.rowcount == 0:
+            db.rollback()
+            left = db.scalar(select(Product.stock).where(Product.id == body.product_id)) or 0
+            if left <= 0:
+                raise HTTPException(409, "Someone just took the last one")
+            raise HTTPException(409, f"Only {left} left on the shelf")
+        touch_trolley(db, body.client_id)
+        item = db.get(TrolleyItem, (body.client_id, body.product_id))
+        if item is None:
+            db.add(TrolleyItem(client_id=body.client_id, product_id=body.product_id, qty=body.qty))
+        else:
+            item.qty += body.qty
+        db.commit()
+        data = {"trolley": trolley_items(db, body.client_id), "stock": shelf(db)}
+    await broadcast_stock(data["stock"])
+    return data
 
 
 @app.post("/api/trolley/remove")
 async def remove_from_trolley(body: TrolleyChange):
-    product = BY_ID.get(body.product_id)
-    if product is None:
-        raise HTTPException(404, "Unknown product")
-    trolley = get_trolley(body.client_id)
-    have = trolley["items"].get(body.product_id, 0)
-    if have < body.qty:
-        raise HTTPException(409, "Not enough of that in your trolley")
-    if have == body.qty:
-        del trolley["items"][body.product_id]
-    else:
-        trolley["items"][body.product_id] = have - body.qty
-    product["stock"] += body.qty
-    trolley["touched"] = time.time()
-    await broadcast_stock()
-    return {"trolley": trolley["items"], "stock": shelf()}
+    with SessionLocal() as db:
+        item = db.get(TrolleyItem, (body.client_id, body.product_id))
+        if item is None or item.qty < body.qty:
+            raise HTTPException(409, "Not enough of that in your trolley")
+        if item.qty == body.qty:
+            db.delete(item)
+        else:
+            item.qty -= body.qty
+        db.execute(
+            update(Product)
+            .where(Product.id == body.product_id)
+            .values(stock=Product.stock + body.qty)
+        )
+        touch_trolley(db, body.client_id)
+        db.commit()
+        data = {"trolley": trolley_items(db, body.client_id), "stock": shelf(db)}
+    await broadcast_stock(data["stock"])
+    return data
 
 
 @app.post("/api/orders")
 async def place_order(body: OrderRequest):
-    trolley = TROLLEYS.get(body.client_id)
-    if trolley is None or not trolley["items"]:
-        raise HTTPException(400, "Your trolley is empty")
-    lines = []
-    for pid, qty in trolley["items"].items():
-        product = BY_ID[pid]
-        lines.append({
-            "product_id": pid,
-            "name": product["name"],
-            "qty": qty,
-            "price_cents": product["price_cents"],
-        })
-    order = {
-        "id": f"o{len(ORDERS) + 1}",
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "status": "placed",
-        "lines": lines,
-        "item_count": sum(l["qty"] for l in lines),
-        "total_cents": sum(l["qty"] * l["price_cents"] for l in lines),
-    }
-    ORDERS.append(order)
-    del TROLLEYS[body.client_id]
-    return order
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(TrolleyItem, Product)
+            .join(Product, Product.id == TrolleyItem.product_id)
+            .where(TrolleyItem.client_id == body.client_id)
+        ).all()
+        if not rows:
+            raise HTTPException(400, "Your trolley is empty")
+        order = Order(
+            status="placed",
+            created_at=now(),
+            item_count=sum(item.qty for item, _ in rows),
+            total_cents=sum(item.qty * product.price_cents for item, product in rows),
+        )
+        for item, product in rows:
+            order.lines.append(
+                OrderLine(
+                    product_id=product.id,
+                    name=product.name,
+                    qty=item.qty,
+                    price_cents=product.price_cents,
+                )
+            )
+        db.add(order)
+        db.execute(delete(Trolley).where(Trolley.client_id == body.client_id))
+        db.commit()
+        return order_dict(order)
 
 
 @app.get("/api/orders")
 def list_orders():
-    return ORDERS
-
-
-@app.post("/api/products/{product_id}/restock")
-async def restock(product_id: str):
-    product = BY_ID.get(product_id)
-    if product is None:
-        raise HTTPException(404, "Unknown product")
-    product["stock"] = INITIAL_STOCK[product_id]
-    await broadcast_stock()
-    return {"stock": shelf()}
+    with SessionLocal() as db:
+        return [order_dict(o) for o in db.scalars(select(Order).order_by(Order.id))]
 
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     SOCKETS.add(ws)
-    await ws.send_json({"type": "stock", "stock": shelf()})
+    await ws.send_json({"type": "stock", "stock": current_stock()})
     try:
         while True:
             await ws.receive_text()
     except WebSocketDisconnect:
         SOCKETS.discard(ws)
+
+
+# ---------- Admin ----------
+
+class PriceChange(BaseModel):
+    price_cents: int = Field(ge=1, le=10_000_000)
+
+
+class StockChange(BaseModel):
+    delta: int = Field(ge=-999, le=999)
+
+
+class StatusChange(BaseModel):
+    status: Literal["placed", "picking", "delivered"]
+
+
+def price_list(db) -> dict[str, int]:
+    return {p.id: p.price_cents for p in db.scalars(select(Product))}
+
+
+async def change_product(product_id: str, *conditions, **values) -> dict:
+    with SessionLocal() as db:
+        if db.get(Product, product_id) is None:
+            raise HTTPException(404, "Unknown product")
+        result = db.execute(
+            update(Product).where(Product.id == product_id, *conditions).values(**values)
+        )
+        if result.rowcount == 0:
+            db.rollback()
+            raise HTTPException(409, "Not enough stock on the shelf")
+        db.commit()
+        stock, prices = shelf(db), price_list(db)
+    await broadcast_stock(stock)
+    await broadcast({"type": "prices", "prices": prices})
+    return {"ok": True}
+
+
+@app.patch("/api/admin/products/{product_id}/price")
+async def set_price(product_id: str, body: PriceChange):
+    return await change_product(product_id, price_cents=body.price_cents)
+
+
+@app.post("/api/admin/products/{product_id}/stock")
+async def adjust_stock(product_id: str, body: StockChange):
+    return await change_product(
+        product_id, Product.stock + body.delta >= 0, stock=Product.stock + body.delta
+    )
+
+
+@app.post("/api/admin/products/{product_id}/restock")
+async def restock(product_id: str):
+    return await change_product(product_id, stock=Product.initial_stock)
+
+
+@app.patch("/api/admin/orders/{order_id}")
+def set_status(order_id: int, body: StatusChange):
+    with SessionLocal() as db:
+        order = db.get(Order, order_id)
+        if order is None:
+            raise HTTPException(404, "Unknown order")
+        order.status = body.status
+        db.commit()
+        return order_dict(order)

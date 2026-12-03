@@ -56,12 +56,14 @@ export default function Store() {
   const [addQty, setAddQty] = useState(1);
   const returnPosRef = useRef<THREE.Vector3 | null>(null);
   const boxesRef = useRef<{ mesh: THREE.Mesh; slotId: string; productId: string }[]>([]);
+  const [prices, setPrices] = useState<Record<string, number>>({});
+  const priceOf = (p: { id: string; priceCents: number }) => prices[p.id] ?? p.priceCents;
   const selected = PRODUCTS.find((p) => p.id === selectedId) ?? null;
   const available = (id: string) => stock[id] ?? 0;
   const inStock = selected ? available(selected.id) : 0;
   const trolleyLines = PRODUCTS.filter((p) => (trolley[p.id] ?? 0) > 0);
   const trolleyCount = trolleyLines.reduce((n, p) => n + trolley[p.id], 0);
-  const totalCents = trolleyLines.reduce((sum, p) => sum + p.priceCents * trolley[p.id], 0);
+  const totalCents = trolleyLines.reduce((sum, p) => sum + priceOf(p) * trolley[p.id], 0);
   const money = (cents: number) => `R ${(cents / 100).toFixed(2)}`;
 
   const flash = (msg: string) => {
@@ -75,9 +77,10 @@ export default function Store() {
 
     api("/api/products")
       .then((r) => r.json())
-      .then((rows: { id: string; stock: number }[]) =>
-        setStock((prev) => ({ ...prev, ...Object.fromEntries(rows.map((r) => [r.id, r.stock])) }))
-      )
+      .then((rows: { id: string; stock: number; price_cents: number }[]) => {
+        setPrices(Object.fromEntries(rows.map((r) => [r.id, r.price_cents])));
+        setStock((prev) => ({ ...prev, ...Object.fromEntries(rows.map((r) => [r.id, r.stock])) }));
+      })
       .catch(() => {});
 
     api(`/api/trolley/${id}`)
@@ -93,6 +96,7 @@ export default function Store() {
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
         if (msg.type === "stock") setStock(msg.stock);
+        if (msg.type === "prices") setPrices(msg.prices);
         if (msg.type === "expired" && msg.client_ids.includes(id)) {
           setTrolley({});
           setNotice("Your trolley timed out and the items went back on the shelf");
@@ -480,16 +484,6 @@ export default function Store() {
     }
   };
 
-  const restock = async (id: string) => {
-    try {
-      const res = await post(`/api/products/${id}/restock`, {});
-      const data = await res.json();
-      if (res.ok) setStock(data.stock);
-    } catch {
-      flash("Can't reach the server");
-    }
-  };
-
   const R = 50;
   const moveStick = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -544,7 +538,7 @@ export default function Store() {
               <span style={{ width: 10, height: 10, borderRadius: 3, flexShrink: 0,
                 background: `#${p.color.toString(16).padStart(6, "0")}` }} />
               <span style={{ flex: 1 }}>{p.name} × {trolley[p.id]}</span>
-              <span style={{ color: "#555" }}>{money(p.priceCents * trolley[p.id])}</span>
+              <span style={{ color: "#555" }}>{money(priceOf(p) * trolley[p.id])}</span>
               <button
                 onClick={() =>
                   returnItem(
@@ -626,7 +620,7 @@ export default function Store() {
           boxShadow: "0 -4px 16px rgba(0,0,0,0.2)" }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>{selected.name}</div>
           <div style={{ margin: "6px 0 12px", color: "#444" }}>
-            {money(selected.priceCents)} · {selected.weight}
+            {money(priceOf(selected))} · {selected.weight}
           </div>
           <div style={{ marginBottom: 12, color: inStock > 0 ? "#1b5e20" : "#b71c1c", fontWeight: 600 }}>
             {inStock > 0 ? `${inStock} on the shelf` : "None left on the shelf"}
@@ -665,11 +659,6 @@ export default function Store() {
                 Return one
               </button>
             )}
-            <button onClick={() => restock(selected.id)}
-              style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #1b5e20",
-                background: "#fff", color: "#1b5e20", fontSize: 16 }}>
-              Restock
-            </button>
             <button onClick={() => setSelectedId(null)}
               style={{ padding: "10px 16px", borderRadius: 8, border: "none",
                 background: "#eee", color: "#333", fontSize: 16 }}>
@@ -694,7 +683,7 @@ export default function Store() {
             <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #eee" }}>
               <div>
                 <div style={{ fontWeight: 600 }}>{p.name}</div>
-                <div style={{ color: "#555", fontSize: 14 }}>{money(p.priceCents)} each · {p.weight}</div>
+                <div style={{ color: "#555", fontSize: 14 }}>{money(priceOf(p))} each · {p.weight}</div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <button onClick={() => changeQty(p.id, -1)}
@@ -702,7 +691,7 @@ export default function Store() {
                 <span style={{ minWidth: 20, textAlign: "center" }}>{trolley[p.id]}</span>
                 <button onClick={() => changeQty(p.id, 1)} disabled={available(p.id) === 0}
                   style={{ width: 34, height: 34, borderRadius: 8, border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20", fontSize: 18 }}>+</button>
-                <span style={{ minWidth: 80, textAlign: "right", fontWeight: 600 }}>{money(p.priceCents * trolley[p.id])}</span>
+                <span style={{ minWidth: 80, textAlign: "right", fontWeight: 600 }}>{money(priceOf(p) * trolley[p.id])}</span>
               </div>
             </div>
           ))}
