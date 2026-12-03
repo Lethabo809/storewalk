@@ -15,9 +15,18 @@ export default function Store() {
   const [stock, setStock] = useState<Record<string, number>>(() =>
     Object.fromEntries(PRODUCTS.map((p) => [p.id, p.stock]))
   );
+  const [trolley, setTrolley] = useState<Record<string, number>>({});
+  const [showTrolley, setShowTrolley] = useState(false);
+  const [orderMsg, setOrderMsg] = useState<string | null>(null);
   const boxesRef = useRef<{ mesh: THREE.Mesh; slotId: string; productId: string }[]>([]);
   const selected = PRODUCTS.find((p) => p.id === selectedId) ?? null;
-  const inStock = selected ? stock[selected.id] : 0;
+  // What is still on the shelf = real stock minus what is already in the trolley
+  const available = (id: string) => stock[id] - (trolley[id] ?? 0);
+  const inStock = selected ? available(selected.id) : 0;
+  const trolleyLines = PRODUCTS.filter((p) => (trolley[p.id] ?? 0) > 0);
+  const trolleyCount = trolleyLines.reduce((n, p) => n + trolley[p.id], 0);
+  const totalCents = trolleyLines.reduce((sum, p) => sum + p.priceCents * trolley[p.id], 0);
+  const money = (cents: number) => `R ${(cents / 100).toFixed(2)}`;
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -186,15 +195,34 @@ export default function Store() {
     };
   }, []);
 
-  // Whenever stock changes, show or hide boxes to match
+  // Whenever stock or the trolley changes, show or hide boxes to match
   useEffect(() => {
     for (const box of boxesRef.current) {
-      box.mesh.visible = SLOT_RANK[box.slotId] < stock[box.productId];
+      const left = stock[box.productId] - (trolley[box.productId] ?? 0);
+      box.mesh.visible = SLOT_RANK[box.slotId] < left;
     }
-  }, [stock]);
+  }, [stock, trolley]);
 
-  const buyOne = (id: string) =>
-    setStock((s) => ({ ...s, [id]: Math.max(0, s[id] - 1) }));
+  const changeQty = (id: string, delta: number) =>
+    setTrolley((t) => {
+      const next = (t[id] ?? 0) + delta;
+      if (next < 0 || next > stock[id]) return t; // cannot go below 0 or above stock
+      return { ...t, [id]: next };
+    });
+
+  // Simulated checkout: the order uses up real stock and the trolley empties
+  const placeOrder = () => {
+    if (trolleyCount === 0) return;
+    setStock((s) => {
+      const next = { ...s };
+      for (const p of trolleyLines) next[p.id] -= trolley[p.id];
+      return next;
+    });
+    setOrderMsg(`Order placed: ${trolleyCount} item${trolleyCount === 1 ? "" : "s"}, ${money(totalCents)}`);
+    setTrolley({});
+  };
+
+  // Test control: put a product's stock back to its starting amount
   const restock = (id: string) =>
     setStock((s) => ({ ...s, [id]: PRODUCTS.find((p) => p.id === id)!.stock }));
 
@@ -222,8 +250,16 @@ export default function Store() {
       <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
 
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "12px 16px",
-        background: "rgba(255,255,255,0.85)", fontWeight: 700, color: "#1b5e20" }}>
-        StoreWalk <span style={{ fontWeight: 400, color: "#555" }}>· Fresh produce</span>
+        background: "rgba(255,255,255,0.85)", fontWeight: 700, color: "#1b5e20",
+        display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span>
+          StoreWalk <span style={{ fontWeight: 400, color: "#555" }}>· Fresh produce</span>
+        </span>
+        <button onClick={() => { setShowTrolley(true); setOrderMsg(null); }}
+          style={{ padding: "6px 12px", borderRadius: 8, border: "none",
+            background: "#1b5e20", color: "#fff", fontSize: 14 }}>
+          Trolley · {trolleyCount} · {money(totalCents)}
+        </button>
       </div>
 
       <div
@@ -238,22 +274,25 @@ export default function Store() {
           borderRadius: "50%", background: "rgba(27,94,32,0.85)" }} />
       </div>
 
-      {selected && (
+      {selected && !showTrolley && (
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 20,
           background: "#fff", borderTopLeftRadius: 16, borderTopRightRadius: 16,
           boxShadow: "0 -4px 16px rgba(0,0,0,0.2)" }}>
           <div style={{ fontSize: 20, fontWeight: 700 }}>{selected.name}</div>
           <div style={{ margin: "6px 0 12px", color: "#444" }}>
-            R {(selected.priceCents / 100).toFixed(2)} · {selected.weight}
+            {money(selected.priceCents)} · {selected.weight}
           </div>
           <div style={{ marginBottom: 12, color: inStock > 0 ? "#1b5e20" : "#b71c1c", fontWeight: 600 }}>
-            {inStock > 0 ? `${inStock} in stock` : "Sold out"}
+            {inStock > 0 ? `${inStock} on the shelf` : "None left on the shelf"}
+            {(trolley[selected.id] ?? 0) > 0 && (
+              <span style={{ color: "#555", fontWeight: 400 }}> · {trolley[selected.id]} in your trolley</span>
+            )}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => buyOne(selected.id)} disabled={inStock === 0}
+            <button onClick={() => changeQty(selected.id, 1)} disabled={inStock === 0}
               style={{ padding: "10px 16px", borderRadius: 8, border: "none",
                 background: inStock > 0 ? "#1b5e20" : "#9e9e9e", color: "#fff", fontSize: 16 }}>
-              Buy 1
+              Add to trolley
             </button>
             <button onClick={() => restock(selected.id)}
               style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #1b5e20",
@@ -264,6 +303,52 @@ export default function Store() {
               style={{ padding: "10px 16px", borderRadius: 8, border: "none",
                 background: "#eee", color: "#333", fontSize: 16 }}>
               Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showTrolley && (
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, maxHeight: "70%", overflowY: "auto",
+          padding: 20, background: "#fff", borderTopLeftRadius: 16, borderTopRightRadius: 16,
+          boxShadow: "0 -4px 16px rgba(0,0,0,0.2)" }}>
+          <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 12 }}>Your trolley</div>
+          {orderMsg && (
+            <div style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: "#e8f5e9", color: "#1b5e20", fontWeight: 600 }}>
+              {orderMsg}
+            </div>
+          )}
+          {trolleyLines.length === 0 && !orderMsg && <div style={{ color: "#555", marginBottom: 12 }}>Your trolley is empty.</div>}
+          {trolleyLines.map((p) => (
+            <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid #eee" }}>
+              <div>
+                <div style={{ fontWeight: 600 }}>{p.name}</div>
+                <div style={{ color: "#555", fontSize: 14 }}>{money(p.priceCents)} each · {p.weight}</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button onClick={() => changeQty(p.id, -1)}
+                  style={{ width: 34, height: 34, borderRadius: 8, border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20", fontSize: 18 }}>−</button>
+                <span style={{ minWidth: 20, textAlign: "center" }}>{trolley[p.id]}</span>
+                <button onClick={() => changeQty(p.id, 1)} disabled={available(p.id) === 0}
+                  style={{ width: 34, height: 34, borderRadius: 8, border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20", fontSize: 18 }}>+</button>
+                <span style={{ minWidth: 80, textAlign: "right", fontWeight: 600 }}>{money(p.priceCents * trolley[p.id])}</span>
+              </div>
+            </div>
+          ))}
+          <div style={{ display: "flex", justifyContent: "space-between", margin: "14px 0", fontSize: 18, fontWeight: 700 }}>
+            <span>Total</span>
+            <span>{money(totalCents)}</span>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={placeOrder} disabled={trolleyCount === 0}
+              style={{ padding: "10px 16px", borderRadius: 8, border: "none",
+                background: trolleyCount > 0 ? "#1b5e20" : "#9e9e9e", color: "#fff", fontSize: 16 }}>
+              Place order
+            </button>
+            <button onClick={() => { setShowTrolley(false); setOrderMsg(null); }}
+              style={{ padding: "10px 16px", borderRadius: 8, border: "none",
+                background: "#eee", color: "#333", fontSize: 16 }}>
+              Keep shopping
             </button>
           </div>
         </div>
