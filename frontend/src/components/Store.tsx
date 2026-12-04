@@ -1,4 +1,7 @@
 "use client";
+import { buildOutside } from "./outside";
+import { initShopSound, setOutside } from "./shopSound";
+import { showSoundMenu, showWelcome } from "./welcomeMenu";
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -6,6 +9,7 @@ import * as THREE from "three";
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, productGeometry, sizeOf } from "./storeEnv";
+import { modelGeometry, modelMaterial } from "./productModels";
 
 const PHOTOS: Record<string, HTMLImageElement> = {};
 const LAST_CENTS: Record<string, number> = {};
@@ -61,6 +65,8 @@ function getClientId() {
   return id;
 }
 
+const trayModelMat = new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false });
+
 const trayMat = (color: number) => {
   const m = new THREE.MeshLambertMaterial({ color });
   m.depthTest = false;
@@ -73,7 +79,7 @@ export default function Store() {
   const clientIdRef = useRef("");
   const trayRef = useRef<THREE.Group | null>(null);
   const trayItemsRef = useRef<THREE.Mesh[]>([]);
-  const flyRef = useRef<((from: THREE.Vector3, to: THREE.Vector3, color: number) => void) | null>(null);
+  const flyRef = useRef<((from: THREE.Vector3, to: THREE.Vector3, color: number, id?: string) => void) | null>(null);
   const pickPosRef = useRef<THREE.Vector3 | null>(null);
   const walkRef = useRef<(x: number) => void>(() => {});
   const actionsRef = useRef<{ returnItem: (id: string, from: THREE.Vector3) => void }>({
@@ -160,9 +166,9 @@ export default function Store() {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf4f1ea);
-    const camera = new THREE.PerspectiveCamera(70, mount.clientWidth / mount.clientHeight, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(70, mount.clientWidth / mount.clientHeight, 0.1, 400);
     camera.rotation.order = "YXZ";
-    camera.position.set(0, 1.6, 5);
+    camera.position.set(12, 1.6, 14);
     scene.add(camera);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -170,6 +176,12 @@ export default function Store() {
     mount.appendChild(renderer.domElement);
 
     buildEnvironment(scene, renderer);
+    const hemi = scene.children.find((c) => c instanceof THREE.HemisphereLight) as THREE.HemisphereLight;
+    const outside = buildOutside(scene, renderer, camera, { hemi, baseLight: hemi.intensity, baseEnv: scene.environmentIntensity });
+    let hasTrolley = false;
+    let menuOpen = false;
+    let welcomed = false;
+    initShopSound(() => showSoundMenu());
 
     const selectable: THREE.Object3D[] = [];
     const plankMat = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
@@ -238,8 +250,8 @@ export default function Store() {
       const product = byId.get(slot.productId);
       if (!product) continue;
       const item = new THREE.Mesh(
-        productGeometry(product.id),
-        boxMats[product.id]
+        modelGeometry(product.id) ?? productGeometry(product.id),
+        modelGeometry(product.id) ? modelMaterial : boxMats[product.id]
       );
       item.position.set(
         slot.aisle * 6 + slot.side * 2.2,
@@ -310,14 +322,16 @@ export default function Store() {
       }
     }
     camera.add(tray);
+    tray.visible = false;
     trayRef.current = tray;
 
     const flies: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
-    flyRef.current = (from, to, color) => {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 0.26, 0.3),
-        new THREE.MeshLambertMaterial({ color })
-      );
+    flyRef.current = (from, to, color, id) => {
+      const model = id ? modelGeometry(id) : null;
+      const mesh = model
+        ? new THREE.Mesh(model, modelMaterial)
+        : new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.26, 0.3), new THREE.MeshLambertMaterial({ color }));
+      if (model) mesh.userData.shared = true;
       mesh.position.copy(from);
       scene.add(mesh);
       flies.push({ mesh, from, to, t: 0 });
@@ -332,7 +346,8 @@ export default function Store() {
       path = [{ x: from, z }, { x: from, z: 4 }, { x: target, z: 4 }, { x: target, z: 0 }];
     };
     // Open floor: the front and back passages, and inside each aisle
-    const walkable = (x: number, z: number) =>
+    const walkable = (x: number, z: number) => insideWalkable(x, z) || outside.walkable(x, z);
+    const insideWalkable = (x: number, z: number) =>
       x >= -1.4 && x <= 31.4 && z >= -14.5 && z <= 6 &&
       (z >= 2.5 || z <= -13 || Math.abs(x - Math.round(x / 6) * 6) <= 1.4);
     let down: { x: number; y: number; t: number; moved: number } | null = null;
@@ -413,6 +428,7 @@ export default function Store() {
       const speed = 2.2;
       const fwd = -iy * speed * dt;
       const strafe = ix * speed * dt;
+      if (menuOpen) { ix = 0; iy = 0; }
       if (ix || iy) path = []; // joystick or keys take over
       if (path.length) {
         const dx = path[0].x - camera.position.x;
@@ -443,13 +459,32 @@ export default function Store() {
         f.t = Math.min(1, f.t + dt / 0.4);
         f.mesh.position.lerpVectors(f.from, f.to, f.t);
         f.mesh.position.y += Math.sin(Math.PI * f.t) * 0.4;
+        if (f.mesh.userData.shared) f.mesh.scale.setScalar(1 - 0.6 * f.t);
         if (f.t >= 1) {
           scene.remove(f.mesh);
-          f.mesh.geometry.dispose();
-          (f.mesh.material as THREE.Material).dispose();
+          if (!f.mesh.userData.shared) {
+            f.mesh.geometry.dispose();
+            (f.mesh.material as THREE.Material).dispose();
+          }
           flies.splice(i, 1);
         }
       }
+      if (!hasTrolley && outside.nearRack(camera)) {
+        outside.takeTrolley();
+        hasTrolley = true;
+        tray.visible = true;
+      }
+      if (hasTrolley && !welcomed && Math.hypot(camera.position.x - 15, camera.position.z - 7.2) < 3.2) {
+        welcomed = true;
+        menuOpen = true;
+        path = [];
+        showWelcome(
+          (i) => { const tx = i * 6; path = [{ x: 15, z: 7 }, { x: 15, z: 4 }, { x: tx, z: 4 }, { x: tx, z: 0 }]; },
+          () => { menuOpen = false; }
+        );
+      }
+      outside.update(dt, camera, hasTrolley);
+      setOutside(outside.isOutside(camera));
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
@@ -492,8 +527,10 @@ export default function Store() {
     if (!tray) return;
     for (const m of trayItemsRef.current) {
       tray.remove(m);
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+      if (!m.userData.shared) {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }
     }
     trayItemsRef.current = [];
     const list: string[] = [];
@@ -502,9 +539,13 @@ export default function Store() {
     }
     list.slice(0, 15).forEach((pid, i) => {
       const product = PRODUCTS.find((p) => p.id === pid)!;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.16), trayMat(product.color));
-      m.position.set(-0.4 + (i % 5) * 0.2, 0.1, -0.2 + Math.floor(i / 5) * 0.2);
-      m.userData = { productId: pid, tray: true };
+      const model = modelGeometry(pid);
+      const m = model
+        ? new THREE.Mesh(model, trayModelMat)
+        : new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.16), trayMat(product.color));
+      if (model) m.scale.setScalar(0.4);
+      m.position.set(-0.4 + (i % 5) * 0.2, model ? 0.03 + (sizeOf(pid)[1] * 0.4) / 2 : 0.1, -0.2 + Math.floor(i / 5) * 0.2);
+      m.userData = { productId: pid, tray: true, shared: !!model };
       m.renderOrder = 1001;
       tray.add(m);
       trayItemsRef.current.push(m);
@@ -537,7 +578,7 @@ export default function Store() {
     if (after && pickPosRef.current && trayRef.current && flyRef.current) {
       const color = PRODUCTS.find((p) => p.id === id)!.color;
       const to = trayRef.current.localToWorld(new THREE.Vector3(0, 0.1, 0));
-      flyRef.current(pickPosRef.current.clone(), to, color);
+      flyRef.current(pickPosRef.current.clone(), to, color, id);
     }
   };
 
@@ -550,7 +591,7 @@ export default function Store() {
     if (after && source && trayRef.current && flyRef.current) {
       const color = PRODUCTS.find((p) => p.id === id)!.color;
       const to = trayRef.current.localToWorld(new THREE.Vector3(0, 0.1, 0));
-      flyRef.current(source.mesh.position.clone(), to, color);
+      flyRef.current(source.mesh.position.clone(), to, color, id);
     }
   };
 
@@ -562,7 +603,7 @@ export default function Store() {
     );
     if (target && flyRef.current) {
       const color = PRODUCTS.find((p) => p.id === id)!.color;
-      flyRef.current(from.clone(), target.mesh.position.clone(), color);
+      flyRef.current(from.clone(), target.mesh.position.clone(), color, id);
     }
   };
 

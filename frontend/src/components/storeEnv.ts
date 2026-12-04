@@ -19,6 +19,75 @@ const std = (color: number, roughness = 0.8, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
 const glow = (color = 0xffffff) => new THREE.MeshBasicMaterial({ color });
 
+function noiseDots(g: CanvasRenderingContext2D, w: number, h: number, n: number, dark: string, light: string) {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = i % 2 ? dark : light;
+    g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+  }
+}
+function plasterTexture(renderer: THREE.WebGLRenderer) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#f3f0e9";
+  g.fillRect(0, 0, 512, 512);
+  noiseDots(g, 512, 512, 5000, "rgba(150,140,120,0.10)", "rgba(255,255,255,0.35)");
+  const stain = g.createLinearGradient(0, 512, 0, 400);
+  stain.addColorStop(0, "rgba(110,100,85,0.22)");
+  stain.addColorStop(1, "rgba(110,100,85,0)");
+  g.fillStyle = stain;
+  g.fillRect(0, 400, 512, 112);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(8, 1);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}
+function ceilingTexture(renderer: THREE.WebGLRenderer) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#efede7";
+  g.fillRect(0, 0, 512, 512);
+  noiseDots(g, 512, 512, 7000, "rgba(120,115,105,0.16)", "rgba(255,255,255,0.4)");
+  g.strokeStyle = "#a9adb1";
+  g.lineWidth = 6;
+  for (const p of [3, 259]) {
+    g.beginPath();
+    g.moveTo(p, 0); g.lineTo(p, 512);
+    g.moveTo(0, p); g.lineTo(512, p);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(40 / 1.2, 28 / 1.2); // 2 x 2 tiles of 0.6 m per picture
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}
+// Dull and shiny patches on the floor (darker = shinier)
+function smudgeTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "rgb(55,55,55)";
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 60; i++) {
+    const x = Math.random() * 256, y = Math.random() * 256, r = 20 + Math.random() * 40;
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, "rgba(120,120,120,0.5)");
+    grad.addColorStop(1, "rgba(120,120,120,0)");
+    g.fillStyle = grad;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(40 / 6, 28 / 6);
+  return t;
+}
+
+
 function box(parent: THREE.Object3D, w: number, h: number, d: number,
   x: number, y: number, z: number, mat: THREE.Material) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -43,6 +112,9 @@ function tileTexture(renderer: THREE.WebGLRenderer) {
       grad.addColorStop(1, `rgb(${v - 8},${v - 9},${v - 14})`);
       g.fillStyle = grad;
       g.fillRect(x * s + gap / 2, y * s + gap / 2, s - gap, s - gap);
+      g.fillStyle = 'rgba(90,85,75,0.05)';
+      for (let k = 0; k < 40; k++) g.fillRect(x * s + Math.random() * s, y * s + Math.random() * s, 2, 2);
+      if (Math.random() < 0.5) { const sx = x * s + Math.random() * s, sy = y * s + Math.random() * s; g.strokeStyle = 'rgba(90,85,75,0.10)'; g.lineWidth = 1; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + (Math.random() - 0.5) * 60, sy + (Math.random() - 0.5) * 20); g.stroke(); }
     }
   }
   const t = new THREE.CanvasTexture(c);
@@ -118,21 +190,21 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   // Floor: glossy tiles
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 28),
-    new THREE.MeshStandardMaterial({ map: tileTexture(renderer), roughness: 0.22, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: tileTexture(renderer), roughness: 1, roughnessMap: smudgeTexture(), metalness: 0.05 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(15, 0, -4);
   scene.add(floor);
 
   // Ceiling
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(40, 28), std(0xf3f1ec, 0.95));
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(40, 28), new THREE.MeshStandardMaterial({ map: ceilingTexture(renderer), roughness: 0.95 }));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(15, CEILING_Y, -4);
   scene.add(ceiling);
 
   // Walls with a green skirting band
-  const wallMat = std(0xf5f3ee, 0.9);
-  const skirt = std(0x1b5e20, 0.7);
+  const wallMat = new THREE.MeshStandardMaterial({ map: plasterTexture(renderer), roughness: 0.92 });
+  const skirt = std(0x1b5e20, 0.45, 0.1);
   const H = CEILING_Y;
   box(scene, 40, H, 0.2, 15, H / 2, -15, wallMat); // back
   box(scene, 40, 0.35, 0.22, 15, 0.175, -14.9, skirt);
@@ -206,8 +278,8 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
 
 // ---- Product shapes (width, height, depth in metres). Anything not listed is a 0.4 box. ----
 const SIZES: Record<string, [number, number, number]> = {
-  p1: [0.4, 0.2, 0.32], p2: [0.42, 0.2, 0.28], p3: [0.32, 0.34, 0.3], p4: [0.26, 0.38, 0.2],
-  p5: [0.36, 0.2, 0.3], p6: [0.34, 0.3, 0.3],
+  p1: [0.4, 0.2, 0.32], p2: [0.42, 0.2, 0.28], p3: [0.4, 0.2, 0.32], p4: [0.36, 0.17, 0.34],
+  p5: [0.34, 0.14, 0.32], p6: [0.34, 0.3, 0.3],
   m1: [0.4, 0.2, 0.34], m2: [0.4, 0.2, 0.3], m3: [0.36, 0.2, 0.3], m4: [0.4, 0.2, 0.3],
   m5: [0.4, 0.2, 0.3], m6: [0.4, 0.2, 0.3],
   b1: [0.2, 0.28, 0.42], b2: [0.2, 0.28, 0.42], b3: [0.4, 0.22, 0.3], b4: [0.36, 0.2, 0.3],

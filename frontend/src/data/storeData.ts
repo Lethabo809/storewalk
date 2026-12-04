@@ -60,79 +60,27 @@ export const PRODUCTS: Product[] = [
   { id: "g6", name: "Baked beans", priceCents: 1599, weight: "410 g", stock: 8, color: 0x1565c0 },
 ];
 
-// Built once, using the same pattern as before, so the store looks identical.
-// The result is a plain list: "this slot holds this product".
+// SECTION LAYOUT: every product owns one fixed section of shelf.
+// Each aisle has 6 products. Product 0-2 sit on the left side, 3-5 on the right.
+// Each product gets 2 neighbouring bays (3 shelves x 4 spots x 2 bays = 24 spots).
+//   left side : product 0 = bays 0-1, product 1 = bays 2-3, product 2 = bays 4-5
+//   right side: product 3 = bays 0-1, product 4 = bays 2-3, product 5 = bays 4-5
+// aisle number, id prefix (kept the same as before), first product in PRODUCTS
+const AISLES: [number, string, number][] = [
+  [0, "s", 0], [1, "m", 6], [2, "b", 12], [3, "d", 18], [4, "a4", 24], [5, "a5", 30],
+];
+
 function buildSlots(): Slot[] {
   const slots: Slot[] = [];
-  for (const side of [-1, 1] as const) {
-    for (let bay = 0; bay < 6; bay++) {
-      for (let level = 0; level < 3; level++) {
-        for (let index = 0; index < 4; index++) {
-          const p = (bay + level + index + (side > 0 ? 1 : 0)) % 6; // the first six are produce
-          slots.push({
-            id: `s-${side}-${bay}-${level}-${index}`,
-            productId: PRODUCTS[p].id,
-            aisle: 0, side, bay, level, index,
-          });
-        }
-      }
-    }
-  }
-  // Meat and fish: a second aisle next to produce
-  for (const side of [-1, 1] as const) {
-    for (let bay = 0; bay < 6; bay++) {
-      for (let level = 0; level < 3; level++) {
-        for (let index = 0; index < 4; index++) {
-          const p = 6 + ((bay + level + index + (side > 0 ? 1 : 0)) % 6);
-          slots.push({
-            id: `m-${side}-${bay}-${level}-${index}`,
-            productId: PRODUCTS[p].id,
-            aisle: 1, side, bay, level, index,
-          });
-        }
-      }
-    }
-  }
-  // Bakery: third aisle
-  for (const side of [-1, 1] as const) {
-    for (let bay = 0; bay < 6; bay++) {
-      for (let level = 0; level < 3; level++) {
-        for (let index = 0; index < 4; index++) {
-          const p = 12 + ((bay + level + index + (side > 0 ? 1 : 0)) % 6);
-          slots.push({
-            id: `b-${side}-${bay}-${level}-${index}`,
-            productId: PRODUCTS[p].id,
-            aisle: 2, side, bay, level, index,
-          });
-        }
-      }
-    }
-  }
-  // Dairy: fourth aisle
-  for (const side of [-1, 1] as const) {
-    for (let bay = 0; bay < 6; bay++) {
-      for (let level = 0; level < 3; level++) {
-        for (let index = 0; index < 4; index++) {
-          const p = 18 + ((bay + level + index + (side > 0 ? 1 : 0)) % 6);
-          slots.push({
-            id: `d-${side}-${bay}-${level}-${index}`,
-            productId: PRODUCTS[p].id,
-            aisle: 3, side, bay, level, index,
-          });
-        }
-      }
-    }
-  }
-  // Frozen (aisle 5) and pantry (aisle 6)
-  for (const [aisle, first] of [[4, 24], [5, 30]]) {
+  for (const [aisle, prefix, first] of AISLES) {
     for (const side of [-1, 1] as const) {
       for (let bay = 0; bay < 6; bay++) {
         for (let level = 0; level < 3; level++) {
           for (let index = 0; index < 4; index++) {
-            const p = first + ((bay + level + index + (side > 0 ? 1 : 0)) % 6);
+            const k = (side < 0 ? 0 : 3) + Math.floor(bay / 2);
             slots.push({
-              id: `a${aisle}-${side}-${bay}-${level}-${index}`,
-              productId: PRODUCTS[p].id,
+              id: `${prefix}-${side}-${bay}-${level}-${index}`,
+              productId: PRODUCTS[first + k].id,
               aisle, side, bay, level, index,
             });
           }
@@ -145,26 +93,19 @@ function buildSlots(): Slot[] {
 
 export const SLOTS: Slot[] = buildSlots();
 
-// Which boxes disappear first? Each slot gets a fixed "rank" within its product,
-// in a scattered (but always the same) order. A product with stock N shows the
-// slots ranked 0..N-1, so boxes vanish spread across the store, not in one corner.
-function scatter(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  h ^= h >>> 13;
-  h = Math.imul(h, 0x5bd1e995);
-  h ^= h >>> 15;
-  return h >>> 0;
-}
+// Which spots are filled first? A product with stock N shows the spots ranked 0..N-1.
+// Order: the eye-level shelf first (8 spots = one full row, matching the usual stock
+// of 8), then the bottom shelf, then the top shelf. Within a shelf, left to right.
+// Extra stock after a restock keeps filling the next shelf, so it looks tidy.
+const LEVEL_ORDER = [1, 0, 2];
 
 function buildRanks(): Record<string, number> {
   const ranks: Record<string, number> = {};
   for (const product of PRODUCTS) {
     SLOTS.filter((s) => s.productId === product.id)
-      .sort((a, b) => scatter(a.id) - scatter(b.id))
+      .sort((a, b) =>
+        LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level) ||
+        a.bay - b.bay || a.index - b.index)
       .forEach((slot, rank) => { ranks[slot.id] = rank; });
   }
   return ranks;
