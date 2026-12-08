@@ -96,6 +96,7 @@ export default function Store() {
   const [showTrolley, setShowTrolley] = useState(false);
   const [orderMsg, setOrderMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showIntro, setShowIntro] = useState(true);
   const [pendingReturn, setPendingReturn] = useState<string | null>(null);
   const [addQty, setAddQty] = useState(1);
   const returnPosRef = useRef<THREE.Vector3 | null>(null);
@@ -830,7 +831,30 @@ export default function Store() {
 
   return (
     <div style={{ position: "fixed", inset: 0 }}>
-      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />\n
+      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+      {showIntro && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", alignItems: "center",
+          justifyContent: "center", padding: 20, background: "rgba(0,0,0,0.35)" }}>
+          <div style={{ maxWidth: 340, width: "100%", background: "#fff", borderRadius: 16, padding: 22,
+            boxShadow: "0 10px 40px rgba(0,0,0,0.35)", textAlign: "center" }}>
+            <div style={{ fontSize: 22, fontWeight: 800, color: "#1b5e20" }}>Welcome to StoreWalk</div>
+            <div style={{ fontStyle: "italic", color: "#555", margin: "4px 0 14px" }}>
+              Not your ordinary shopping app.
+            </div>
+            <div style={{ color: "#222", lineHeight: 1.45 }}>
+              Get a trolley first by walking up to the trolleys on your left, then walk towards the door to start shopping.
+            </div>
+            <div style={{ color: "#666", fontSize: 14, margin: "12px 0 16px" }}>
+              Use the joystick to walk and drag the screen to look around.
+            </div>
+            <button onClick={() => setShowIntro(false)}
+              style={{ background: "#1b5e20", color: "#fff", border: "none", borderRadius: 10,
+                padding: "10px 28px", fontSize: 16, fontWeight: 700, cursor: "pointer" }}>
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
       {/* On-screen movement joystick */}
       <div
         onPointerDown={(e) => {
