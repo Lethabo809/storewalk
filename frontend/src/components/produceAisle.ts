@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 type ProduceProduct = {
   id: string;
@@ -13,53 +12,6 @@ export function buildProduceAisle(
   scene: THREE.Scene,
   _products: ProduceProduct[]
 ) {
-  const loader = new GLTFLoader();
-
-  loader.load("/models/model.glb", (gltf) => {
-    const source = gltf.scene;
-
-    source.updateMatrixWorld(true);
-
-    const bounds = new THREE.Box3().setFromObject(source);
-    const originalSize = bounds.getSize(new THREE.Vector3());
-
-    if (!originalSize.x || !originalSize.y || !originalSize.z) {
-      console.error("ShopWalk: invalid produce model dimensions.");
-      return;
-    }
-
-    const centre = bounds.getCenter(new THREE.Vector3());
-    source.position.set(-centre.x, -bounds.min.y, -centre.z);
-    source.updateMatrixWorld(true);
-
-    const normalisedBounds = new THREE.Box3().setFromObject(source);
-    const size = normalisedBounds.getSize(new THREE.Vector3());
-
-    const scale = Math.min(1.65 / size.x, 2.0 / size.y, 2.3 / size.z);
-
-    for (const side of [-1, 1]) {
-      for (let bay = 0; bay < 6; bay++) {
-        const display = source.clone(true);
-
-        display.scale.setScalar(scale);
-        display.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
-        display.position.set(side * DISPLAY_X, 0, 5.8 - bay * 2.3);
-
-        display.traverse((object) => {
-          if (object instanceof THREE.Mesh) {
-            object.castShadow = true;
-            object.receiveShadow = true;
-          }
-        });
-
-        scene.add(display);
-      }
-    }
-
-    console.info("ShopWalk: produce display rows loaded.");
-  }, undefined, (error) => {
-    console.error("ShopWalk: produce model failed to load", error);
-  });
 
   const light = new THREE.PointLight(0xffe6b8, 18, 18);
   light.position.set(0, 3, -3);

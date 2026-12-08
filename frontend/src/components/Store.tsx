@@ -8,8 +8,9 @@ import * as THREE from "three";
 
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 import { INFO } from "@/data/productInfo";
-import { buildEnvironment, productGeometry, sizeOf } from "./storeEnv";
+import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
+import { buildProduceDisplays } from "./produceDisplays";
 import { modelGeometry, modelMaterial } from "./productModels";
 
 const PHOTOS: Record<string, HTMLImageElement> = {};
@@ -283,26 +284,136 @@ export default function Store() {
     }
 
     buildProduceAisle(scene, PRODUCTS);
+    buildProduceDisplays(scene);
 
-    for (const [text, x] of [["1 · Fruit & Veg", 0], ["2 · Meat & Fish", 6], ["3 · Bakery", 12], ["4 · Dairy", 18], ["5 · Frozen", 24], ["6 · Pantry", 30]] as const) {
+    // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
+    const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
+    const AISLE_SIGNS: [string, string, string[], string[], number][] = [
+      ["1", "FRUIT & VEG", ["FRUIT", "VEGETABLES", "SALADS"], ["HERBS", "POTATOES", "ONIONS"], 0],
+      ["2", "MEAT & FISH", ["BEEF", "CHICKEN", "LAMB"], ["FISH", "SAUSAGES", "DELI"], 6],
+      ["3", "BAKERY", ["BREAD", "SCONES", "CAKES"], ["ROLLS", "PASTRIES", "MUFFINS"], 12],
+      ["4", "DAIRY", ["MILK", "CHEESE", "YOGHURT"], ["EGGS", "BUTTER", "CREAM"], 18],
+      ["5", "FROZEN", ["ICE CREAM", "VEGETABLES", "READY MEALS"], ["CHIPS", "PIZZA", "FISH FINGERS"], 24],
+      ["6", "PANTRY", ["RICE", "PASTA", "TINNED FOOD"], ["SPICES", "SAUCES", "OILS"], 30],
+    ];
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.4, metalness: 0.8 });
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0x0d3b1c, roughness: 0.55 });
+    for (const [num, title, left, right, x] of AISLE_SIGNS) {
+      const W = 1024, H = 512;
       const canvas = document.createElement("canvas");
-      canvas.width = 512;
-      canvas.height = 128;
+      canvas.width = W;
+      canvas.height = H;
       const g = canvas.getContext("2d")!;
-      g.fillStyle = "#1b5e20";
-      g.fillRect(0, 0, 512, 128);
-      g.fillStyle = "#fff";
-      g.font = "bold 52px sans-serif";
+      const rr = (px: number, py: number, w: number, h: number, r: number) => {
+        g.beginPath();
+        g.moveTo(px + r, py);
+        g.arcTo(px + w, py, px + w, py + h, r);
+        g.arcTo(px + w, py + h, px, py + h, r);
+        g.arcTo(px, py + h, px, py, r);
+        g.arcTo(px, py, px + w, py, r);
+        g.closePath();
+      };
+      const fit = (t: string, maxW: number, size: number, weight: string) => {
+        g.font = weight + " " + size + "px Arial, sans-serif";
+        while (g.measureText(t).width > maxW && size > 18) {
+          size -= 2;
+          g.font = weight + " " + size + "px Arial, sans-serif";
+        }
+      };
       g.textAlign = "center";
       g.textBaseline = "middle";
-      g.fillText(text, 256, 64);
-      const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.4, 0.6),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas) })
-      );
-      sign.position.set(x, 2.5, 2.2);
+
+      // white rim, then dark green panel and number tab on top of it
+      g.fillStyle = "#ffffff";
+      rr(0, 70, W, 442, 40);
+      g.fill();
+      rr(392, 0, 240, 120, 34);
+      g.fill();
+      const bg = g.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, "#1f6b32");
+      bg.addColorStop(1, "#0b3319");
+      g.fillStyle = bg;
+      rr(8, 78, 1008, 426, 32);
+      g.fill();
+      rr(400, 8, 224, 120, 28);
+      g.fill();
+      const gloss = g.createLinearGradient(0, 78, 0, 280);
+      gloss.addColorStop(0, "rgba(255,255,255,0.16)");
+      gloss.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = gloss;
+      rr(8, 78, 1008, 200, 32);
+      g.fill();
+
+      // white accent bars either side of the tab
+      g.fillStyle = "#ffffff";
+      rr(60, 90, 312, 10, 5);
+      g.fill();
+      rr(652, 90, 312, 10, 5);
+      g.fill();
+
+      // aisle number in the tab
+      g.fillStyle = "#ffffff";
+      g.font = "bold 112px Arial, sans-serif";
+      g.fillText(num, 512, 68);
+
+      // department name
+      fit(title, 860, 66, "bold");
+      g.fillStyle = "#ffffff";
+      g.fillText(title, 512, 152);
+
+      // two columns of white label boxes
+      for (let i = 0; i < 3; i++) {
+        const y = 205 + i * 100;
+        for (const [col, txt] of [[52, left[i]], [584, right[i]]] as [number, string][]) {
+          g.fillStyle = "#ffffff";
+          rr(col, y, 388, 80, 16);
+          g.fill();
+          g.fillStyle = "#1b5e20";
+          fit(txt, 350, 42, "bold");
+          g.fillText(txt, col + 194, y + 42);
+        }
+      }
+
+      // StoreWalk logo between the columns
+      g.fillStyle = "#ffffff";
+      g.beginPath();
+      g.arc(512, 345, 64, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "#1b5e20";
+      g.lineWidth = 5;
+      g.beginPath();
+      g.arc(512, 345, 53, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = "#1b5e20";
+      g.font = "bold 50px Arial, sans-serif";
+      g.fillText("SW", 512, 348);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      const faceMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5, toneMapped: false });
+      const sign = new THREE.Group();
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W, SIGN_H), faceMat);
+      front.position.z = 0.032;
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W, SIGN_H), faceMat);
+      back.position.z = -0.032;
+      back.rotation.y = Math.PI;
+      sign.add(front, back);
+      // thickness: two slabs make a cross so the rounded corners stay clean
+      const slabA = new THREE.Mesh(new THREE.BoxGeometry(SIGN_W, 0.77, 0.06), edgeMat);
+      slabA.position.y = -0.075;
+      const slabB = new THREE.Mesh(new THREE.BoxGeometry(SIGN_W - 0.18, 0.95, 0.06), edgeMat);
+      slabB.position.y = -0.075;
+      sign.add(slabA, slabB);
+      for (const cx of [-0.8, 0.8]) {
+        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, CABLE, 8), cableMat);
+        cable.position.set(cx, 0.4 + CABLE / 2, 0);
+        sign.add(cable);
+      }
+      sign.position.set(x, SIGN_Y, 2.2);
       scene.add(sign);
     }
+
 
     const byId = new Map(PRODUCTS.map((p) => [p.id, p]));
     const boxMats: Record<string, THREE.Material[]> = {};
@@ -483,6 +594,8 @@ export default function Store() {
     const onKeyUp = (e: KeyboardEvent) => { keys[e.key.toLowerCase()] = false; };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    const onBlur = () => { for (const k in keys) keys[k] = false; };
+    window.addEventListener("blur", onBlur);
 
     const onResize = () => {
       camera.aspect = mount.clientWidth / mount.clientHeight;
@@ -551,7 +664,7 @@ export default function Store() {
       if (!hasTrolley && outside.nearRack(camera)) {
         outside.takeTrolley();
         hasTrolley = true;
-        tray.visible = true;
+        tray.visible = false;
       }
       if (hasTrolley && !welcomed && Math.hypot(camera.position.x - 15, camera.position.z - 7.2) < 3.2) {
         welcomed = true;
@@ -567,6 +680,7 @@ export default function Store() {
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
+    // enableShadows(scene);
     raf = requestAnimationFrame(tick);
 
     return () => {
@@ -576,6 +690,7 @@ export default function Store() {
       el.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("resize", onResize);
       flyRef.current = null;
       trayRef.current = null;
@@ -696,6 +811,7 @@ export default function Store() {
 
   const R = 50;
   const moveStick = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.type === "pointermove" && !e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const r = e.currentTarget.getBoundingClientRect();
     let dx = e.clientX - (r.left + r.width / 2);
     let dy = e.clientY - (r.top + r.height / 2);
@@ -704,7 +820,7 @@ export default function Store() {
       dx = (dx / len) * R;
       dy = (dy / len) * R;
     }
-    stickRef.current = { x: dx / R, y: dy / R };
+    stickRef.current = len < 8 ? { x: 0, y: 0 } : { x: dx / R, y: dy / R };
     setKnob({ x: dx, y: dy });
   };
   const resetStick = () => {

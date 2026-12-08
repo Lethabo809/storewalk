@@ -1,13 +1,16 @@
 "use client";
 import { buildOutside } from "./outside";
 import { initShopSound, setOutside } from "./shopSound";
+import { showSoundMenu, showWelcome } from "./welcomeMenu";
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 import { INFO } from "@/data/productInfo";
-import { buildEnvironment, productGeometry, sizeOf } from "./storeEnv";
+import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
+import { buildProduceAisle } from "./produceAisle";
+import { buildProduceDisplays } from "./produceDisplays";
 import { modelGeometry, modelMaterial } from "./productModels";
 
 const PHOTOS: Record<string, HTMLImageElement> = {};
@@ -178,49 +181,203 @@ export default function Store() {
     const hemi = scene.children.find((c) => c instanceof THREE.HemisphereLight) as THREE.HemisphereLight;
     const outside = buildOutside(scene, renderer, camera, { hemi, baseLight: hemi.intensity, baseEnv: scene.environmentIntensity });
     let hasTrolley = false;
-    initShopSound();
+    let menuOpen = false;
+    let welcomed = false;
+    initShopSound(() => showSoundMenu());
 
     const selectable: THREE.Object3D[] = [];
-    const plankMat = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
-    const backMat = new THREE.MeshLambertMaterial({ color: 0xa1887f });
-    const bakeMat = new THREE.MeshLambertMaterial({ color: 0xffe0b2 });
-    const dairyMat = new THREE.MeshLambertMaterial({ color: 0xbbdefb });
-    const frozenMat = new THREE.MeshLambertMaterial({ color: 0xb2ebf2 });
-    const pantryMat = new THREE.MeshLambertMaterial({ color: 0xc5e1a5 });
-    const meatMat = new THREE.MeshLambertMaterial({ color: 0xeceff1 });
-    for (const [ax, side] of [[0, -1], [0, 1], [6, -1], [6, 1], [12, -1], [12, 1], [18, -1], [18, 1], [24, -1], [24, 1], [30, -1], [30, 1]]) {
-      for (let i = 0; i < 6; i++) {
-        const z = 1 - i * 2.5;
-        const back = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.0, 2.3), ax === 0 ? backMat : ax === 6 ? meatMat : ax === 12 ? bakeMat : ax === 18 ? dairyMat : ax === 24 ? frozenMat : pantryMat);
-        back.position.set(ax + side * 2.55, 1.0, z);
-        scene.add(back);
-        LEVEL_Y.forEach((y) => {
-          const plank = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 2.3), plankMat);
-          plank.position.set(ax + side * 2.2, y, z);
-          scene.add(plank);
-        });
-      }
+    // SHOPWALK_PRODUCE_FASCIA
+    // Full-length green produce branding, facing shoppers on both sides.
+    const fasciaCanvas = document.createElement("canvas");
+    fasciaCanvas.width = 2048;
+    fasciaCanvas.height = 128;
+    const fasciaCtx = fasciaCanvas.getContext("2d")!;
+    fasciaCtx.fillStyle = "#245c35";
+    fasciaCtx.fillRect(0, 0, 2048, 128);
+    fasciaCtx.fillStyle = "#f5f0d9";
+    fasciaCtx.font = "bold 76px sans-serif";
+    fasciaCtx.textAlign = "center";
+    fasciaCtx.textBaseline = "middle";
+    fasciaCtx.fillText("FRESH PRODUCE   •   FRUIT & VEGETABLES", 1024, 64);
+
+    const fasciaTexture = new THREE.CanvasTexture(fasciaCanvas);
+    fasciaTexture.colorSpace = THREE.SRGBColorSpace;
+
+    for (const side of [-1, 1] as const) {
+      const fascia = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.48, 15.0),
+        new THREE.MeshStandardMaterial({ color: 0x245c35, roughness: 0.65 })
+      );
+      fascia.position.set(side * 2.72, 2.48, -6.25);
+      scene.add(fascia);
+
+      const fasciaFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(14.7, 0.36),
+        new THREE.MeshBasicMaterial({ map: fasciaTexture })
+      );
+      fasciaFace.position.set(side * 2.625, 2.48, -6.25);
+      fasciaFace.rotation.y = -side * Math.PI / 2;
+      scene.add(fasciaFace);
+
+      // Warm light over the produce, not the neighbouring departments.
+      const produceLight = new THREE.PointLight(0xffe5b8, 9, 19, 2);
+      produceLight.position.set(side * 1.45, 2.75, -6.0);
+      scene.add(produceLight);
+
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(0.035, 0.025, 14.6),
+        new THREE.MeshBasicMaterial({ color: 0xffe8bd })
+      );
+      led.position.set(side * 2.48, 2.22, -6.25);
+      scene.add(led);
     }
 
-    for (const [text, x] of [["1 · Fruit & Veg", 0], ["2 · Meat & Fish", 6], ["3 · Bakery", 12], ["4 · Dairy", 18], ["5 · Frozen", 24], ["6 · Pantry", 30]] as const) {
+    // Price boards correspond to the six existing produce products.
+    const produceCardGroups = [
+      { side: -1 as const, ids: ["p1", "p2", "p3"] },
+      { side: 1 as const, ids: ["p4", "p5", "p6"] },
+    ];
+    const produceCardZ = [-0.25, -5.25, -10.25];
+
+    for (const group of produceCardGroups) {
+      group.ids.forEach((id, index) => {
+        const product = PRODUCTS.find((p) => p.id === id);
+        if (!product) return;
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 192;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = "#fff9e9";
+        g.fillRect(0, 0, 512, 192);
+        g.strokeStyle = "#315d3c";
+        g.lineWidth = 12;
+        g.strokeRect(6, 6, 500, 180);
+        g.textAlign = "center";
+        g.fillStyle = "#344b35";
+        g.font = "bold 42px sans-serif";
+        g.fillText(product.name.toUpperCase(), 256, 55);
+        g.font = "28px sans-serif";
+        g.fillText(product.weight, 256, 96);
+        g.fillStyle = "#1b5e20";
+        g.font = "bold 54px sans-serif";
+        g.fillText(`R ${(product.priceCents / 100).toFixed(2)}`, 256, 158);
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const card = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.82, 0.31),
+          new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
+        );
+        card.position.set(group.side * 1.55, 1.24, produceCardZ[index]);
+        card.rotation.y = -group.side * Math.PI / 2;
+        scene.add(card);
+
+        // Small timber foot supporting the price card.
+        const holder = new THREE.Mesh(
+          new THREE.BoxGeometry(0.09, 0.12, 0.12),
+          new THREE.MeshLambertMaterial({ color: 0x795438 })
+        );
+        holder.position.set(group.side * 1.55, 1.06, produceCardZ[index]);
+        scene.add(holder);
+      });
+    }
+
+    buildProduceAisle(scene, PRODUCTS);
+    buildProduceDisplays(scene);
+
+    // ---- Realistic hanging aisle signs ----
+    const AISLE_SIGNS = [
+      ["1", "FRUIT & VEG", "Fruit • Vegetables • Salads • Herbs", 0],
+      ["2", "MEAT & FISH", "Beef • Chicken • Fish • Deli", 6],
+      ["3", "BAKERY", "Bread • Scones • Cakes", 12],
+      ["4", "DAIRY", "Milk • Cheese • Yoghurt • Eggs", 18],
+      ["5", "FROZEN", "Ice Cream • Vegetables • Ready Meals", 24],
+      ["6", "PANTRY", "Rice • Pasta • Tinned Food • Spices", 30],
+    ] as const;
+    const rodMat = new THREE.MeshStandardMaterial({ color: 0xaeb6bd, roughness: 0.35, metalness: 0.8 });
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0x14461f, roughness: 0.6 });
+    for (const [num, title, sub, x] of AISLE_SIGNS) {
       const canvas = document.createElement("canvas");
-      canvas.width = 512;
-      canvas.height = 128;
+      canvas.width = 1024;
+      canvas.height = 256;
       const g = canvas.getContext("2d")!;
+      const rr = (px: number, py: number, w: number, h: number, r: number) => {
+        g.beginPath();
+        g.moveTo(px + r, py);
+        g.arcTo(px + w, py, px + w, py + h, r);
+        g.arcTo(px + w, py + h, px, py + h, r);
+        g.arcTo(px, py + h, px, py, r);
+        g.arcTo(px, py, px + w, py, r);
+        g.closePath();
+      };
+      const bg = g.createLinearGradient(0, 0, 0, 256);
+      bg.addColorStop(0, "#1f6b32");
+      bg.addColorStop(1, "#0d3b1c");
+      g.fillStyle = bg;
+      rr(0, 0, 1024, 256, 22);
+      g.fill();
+      const sheen = g.createLinearGradient(0, 0, 0, 128);
+      sheen.addColorStop(0, "rgba(255,255,255,0.16)");
+      sheen.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = sheen;
+      rr(0, 0, 1024, 128, 22);
+      g.fill();
+      g.strokeStyle = "#ffffff";
+      g.lineWidth = 8;
+      rr(14, 14, 996, 228, 14);
+      g.stroke();
+      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.lineWidth = 2;
+      rr(30, 30, 964, 196, 8);
+      g.stroke();
+      g.fillStyle = "#ffffff";
+      g.beginPath();
+      g.arc(150, 128, 72, 0, Math.PI * 2);
+      g.fill();
       g.fillStyle = "#1b5e20";
-      g.fillRect(0, 0, 512, 128);
-      g.fillStyle = "#fff";
-      g.font = "bold 52px sans-serif";
+      g.font = "bold 104px Arial, sans-serif";
       g.textAlign = "center";
       g.textBaseline = "middle";
-      g.fillText(text, 256, 64);
-      const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.4, 0.6),
-        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas) })
-      );
+      g.fillText(num, 150, 136);
+      g.fillStyle = "#ffffff";
+      let ts = 100;
+      g.font = "bold " + ts + "px Arial, sans-serif";
+      while (g.measureText(title).width > 700 && ts > 40) {
+        ts -= 4;
+        g.font = "bold " + ts + "px Arial, sans-serif";
+      }
+      g.fillText(title, 620, 108);
+      let ss = 42;
+      g.font = ss + "px Arial, sans-serif";
+      while (g.measureText(sub).width > 700 && ss > 20) {
+        ss -= 2;
+        g.font = ss + "px Arial, sans-serif";
+      }
+      g.fillStyle = "#d7f0c8";
+      g.fillText(sub, 620, 188);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      const faceMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+      const sign = new THREE.Group();
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), faceMat);
+      front.position.z = 0.012;
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), faceMat);
+      back.position.z = -0.012;
+      back.rotation.y = Math.PI;
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.8, 0.02), edgeMat);
+      sign.add(front, back, slab);
+      for (const rx of [-1.2, 1.2]) {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 8), rodMat);
+        rod.position.set(rx, 0.65, 0);
+        sign.add(rod);
+      }
       sign.position.set(x, 2.5, 2.2);
       scene.add(sign);
     }
+
 
     const byId = new Map(PRODUCTS.map((p) => [p.id, p]));
     const boxMats: Record<string, THREE.Material[]> = {};
@@ -401,6 +558,8 @@ export default function Store() {
     const onKeyUp = (e: KeyboardEvent) => { keys[e.key.toLowerCase()] = false; };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    const onBlur = () => { for (const k in keys) keys[k] = false; };
+    window.addEventListener("blur", onBlur);
 
     const onResize = () => {
       camera.aspect = mount.clientWidth / mount.clientHeight;
@@ -425,6 +584,7 @@ export default function Store() {
       const speed = 2.2;
       const fwd = -iy * speed * dt;
       const strafe = ix * speed * dt;
+      if (menuOpen) { ix = 0; iy = 0; }
       if (ix || iy) path = []; // joystick or keys take over
       if (path.length) {
         const dx = path[0].x - camera.position.x;
@@ -468,13 +628,23 @@ export default function Store() {
       if (!hasTrolley && outside.nearRack(camera)) {
         outside.takeTrolley();
         hasTrolley = true;
-        tray.visible = true;
+        tray.visible = false;
+      }
+      if (hasTrolley && !welcomed && Math.hypot(camera.position.x - 15, camera.position.z - 7.2) < 3.2) {
+        welcomed = true;
+        menuOpen = true;
+        path = [];
+        showWelcome(
+          (i) => { const tx = i * 6; path = [{ x: 15, z: 7 }, { x: 15, z: 4 }, { x: tx, z: 4 }, { x: tx, z: 0 }]; },
+          () => { menuOpen = false; }
+        );
       }
       outside.update(dt, camera, hasTrolley);
       setOutside(outside.isOutside(camera));
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
     };
+    // enableShadows(scene);
     raf = requestAnimationFrame(tick);
 
     return () => {
@@ -484,6 +654,7 @@ export default function Store() {
       el.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("resize", onResize);
       flyRef.current = null;
       trayRef.current = null;
@@ -604,6 +775,7 @@ export default function Store() {
 
   const R = 50;
   const moveStick = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.type === "pointermove" && !e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const r = e.currentTarget.getBoundingClientRect();
     let dx = e.clientX - (r.left + r.width / 2);
     let dy = e.clientY - (r.top + r.height / 2);
@@ -612,7 +784,7 @@ export default function Store() {
       dx = (dx / len) * R;
       dy = (dy / len) * R;
     }
-    stickRef.current = { x: dx / R, y: dy / R };
+    stickRef.current = len < 8 ? { x: 0, y: 0 } : { x: dx / R, y: dy / R };
     setKnob({ x: dx, y: dy });
   };
   const resetStick = () => {
@@ -622,7 +794,48 @@ export default function Store() {
 
   return (
     <div style={{ position: "fixed", inset: 0 }}>
-      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />\n
+      {/* On-screen movement joystick */}
+      <div
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          moveStick(e);
+        }}
+        onPointerMove={moveStick}
+        onPointerUp={resetStick}
+        onPointerCancel={resetStick}
+        onLostPointerCapture={resetStick}
+        style={{
+          position: "absolute",
+          zIndex: 10,
+          left: 28,
+          bottom: 35,
+          width: 140,
+          height: 140,
+          borderRadius: "50%",
+          background: "rgba(25, 45, 30, 0.35)",
+          border: "2px solid rgba(255,255,255,0.75)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          touchAction: "none",
+          userSelect: "none"
+        }}
+      >
+        <div
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: "50%",
+            background: "rgba(255,255,255,0.9)",
+            border: "2px solid #1b5e20",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
+            transform: `translate(${knob.x}px, ${knob.y}px)`,
+            pointerEvents: "none"
+          }}
+        />
+      </div>
+
 
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "12px 16px",
         background: "rgba(255,255,255,0.85)", fontWeight: 700, color: "#1b5e20",

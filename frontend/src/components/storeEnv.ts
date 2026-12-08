@@ -2,12 +2,13 @@
 // walls, signs hanging from the ceiling. Store.tsx calls buildEnvironment() once.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 
 // ---- Tuning knobs (change these if it looks too dark / too bright) ----
 const CEILING_Y = 3.2;
 const BASE_LIGHT = 1.1; // overall brightness of the store
 const SPOT_INTENSITY = 30; // brightness of the coloured light over each department
-const REFLECTIONS = 0.35; // how shiny floor and glass look
+const REFLECTIONS = 0.6; // how shiny floor and glass look
 
 const AISLES = [0, 6, 12, 18, 24, 30];
 // Light colour over each department: produce, meat, bakery, dairy, frozen, pantry
@@ -99,11 +100,11 @@ function box(parent: THREE.Object3D, w: number, h: number, d: number,
 // Floor tile picture: 4 x 4 tiles with grout lines and a little colour variation.
 function tileTexture(renderer: THREE.WebGLRenderer) {
   const c = document.createElement("canvas");
-  c.width = c.height = 512;
+  c.width = c.height = 1024;
   const g = c.getContext("2d")!;
-  g.fillStyle = "#a9a49a"; // grout
-  g.fillRect(0, 0, 512, 512);
-  const n = 4, s = 512 / n, gap = 5;
+  g.fillStyle = "#a9a49a";
+  g.fillRect(0, 0, 1024, 1024);
+  const n = 2, s = 1024 / n, gap = 6;
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
       const v = 224 + Math.floor(Math.random() * 16) - 8;
@@ -113,7 +114,7 @@ function tileTexture(renderer: THREE.WebGLRenderer) {
       g.fillStyle = grad;
       g.fillRect(x * s + gap / 2, y * s + gap / 2, s - gap, s - gap);
       g.fillStyle = 'rgba(90,85,75,0.05)';
-      for (let k = 0; k < 40; k++) g.fillRect(x * s + Math.random() * s, y * s + Math.random() * s, 2, 2);
+      for (let k = 0; k < 300; k++) g.fillRect(x * s + Math.random() * s, y * s + Math.random() * s, 2, 2);
       if (Math.random() < 0.5) { const sx = x * s + Math.random() * s, sy = y * s + Math.random() * s; g.strokeStyle = 'rgba(90,85,75,0.10)'; g.lineWidth = 1; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + (Math.random() - 0.5) * 60, sy + (Math.random() - 0.5) * 20); g.stroke(); }
     }
   }
@@ -179,6 +180,15 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.environmentIntensity = REFLECTIONS;
   pmrem.dispose();
 
+  // Real outdoor reflections. Loads async, the room map above stays until it arrives.
+  new RGBELoader().load("/textures/versveldpas_1k.hdr", (hdr) => {
+    hdr.mapping = THREE.EquirectangularReflectionMapping;
+    const p = new THREE.PMREMGenerator(renderer);
+    scene.environment = p.fromEquirectangular(hdr).texture;
+    p.dispose();
+    hdr.dispose();
+  });
+
   // Lighting: even base light + a coloured light over each department
   scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b2a8, BASE_LIGHT));
 
@@ -208,7 +218,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   // Floor: glossy tiles
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 28),
-    new THREE.MeshStandardMaterial({ map: tileTexture(renderer), roughness: 1, roughnessMap: smudgeTexture(), metalness: 0.05 })
+    new THREE.MeshPhysicalMaterial({ map: tileTexture(renderer), roughness: 0.6, roughnessMap: smudgeTexture(), metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.08 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(15, 0, -4);
@@ -320,4 +330,18 @@ export function productGeometry(id: string) {
     geoCache.set(id, g);
   }
   return g;
+}
+
+// Call once, AFTER everything has been added to the scene
+export function enableShadows(scene: THREE.Scene) {
+  const p = new THREE.Vector3();
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.getWorldPosition(p);
+    if (p.y > CEILING_Y - 0.6) return; // ceiling, lamps, ducts: no shadows
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (m instanceof THREE.MeshBasicMaterial || m.transparent) return; // lamps, signs, glass
+    o.castShadow = true;
+    o.receiveShadow = true;
+  });
 }
