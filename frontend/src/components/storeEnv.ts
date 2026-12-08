@@ -261,7 +261,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   // frozen (doors), pantry
   AISLES.forEach((ax, i) => {
     for (const side of [-1, 1] as const) {
-      fixtureRun(scene, ax, side, i, i === 3 || i === 4, i === 4);
+      if (i !== 0) fixtureRun(scene, ax, side, i, i === 3 || i === 4, i === 4);
     }
   });
 

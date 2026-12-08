@@ -38,10 +38,10 @@ function part(geo: THREE.BufferGeometry, color: THREE.Color | number,
   return g;
 }
 
-const SPHERE = new THREE.SphereGeometry(1, 10, 8);
+const SPHERE = new THREE.SphereGeometry(1, 18, 14);
 const BOX = new THREE.BoxGeometry(1, 1, 1);
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 8);
-const CONE = new THREE.ConeGeometry(1, 1, 8);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 12);
+const CONE = new THREE.ConeGeometry(1, 1, 12);
 
 // A low plastic tray: floor plus four thin walls. Top of the floor is y = 0.03.
 function tray(w: number, d: number, color: number, wall = 0.05) {
@@ -56,7 +56,7 @@ function tray(w: number, d: number, color: number, wall = 0.05) {
 
 // Round fruit in a tray: tomatoes, apples. Two layers, a stem cap on each.
 function fruitTray(base: number, r: number, cap: number | null, seed: number) {
-  const parts = tray(0.4, 0.32, 0xdfe6e0);
+  const parts = tray(0.4, 0.32, 0xb9a078, 0.045);
   let s = seed;
   const addFruit = (x: number, y: number, z: number) => {
     s++;
@@ -64,6 +64,10 @@ function fruitTray(base: number, r: number, cap: number | null, seed: number) {
     parts.push(part(SPHERE, shade(base, 0.22, s), [x, y, z], [rr, rr * 0.9, rr]));
     if (cap !== null) {
       parts.push(part(SPHERE, cap, [x, y + rr * 0.85, z], [rr * 0.35, rr * 0.14, rr * 0.35]));
+      parts.push(part(CYL, 0x386b2d, [x, y + rr * 1.02, z], [rr * 0.055, rr * 0.16, rr * 0.055]));
+    } else {
+      parts.push(part(CYL, 0x765239, [x, y + rr * 0.98, z], [rr * 0.07, rr * 0.22, rr * 0.07]));
+      parts.push(part(SPHERE, 0x5b8d35, [x + rr * 0.28, y + rr * 0.92, z], [rr * 0.28, rr * 0.07, rr * 0.13]));
     }
   };
   for (const x of [-0.135, -0.045, 0.045, 0.135]) {
@@ -84,7 +88,7 @@ function bananas() {
       const t = i / 6;
       pts.push(new THREE.Vector3(-0.19 + 0.38 * t, 0.055 * (2 * t - 1) * (2 * t - 1), 0));
     }
-    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.028, 6, false);
+    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.03, 9, false);
     parts.push(part(tube, shade(0xf2c94c, 0.12, seed), [0, y, z], [1, 1, 1], [0, tilt, 0]));
     parts.push(part(SPHERE, 0x5d4037, [0.19, y + 0.055, z], [0.022, 0.022, 0.022]));
     parts.push(part(SPHERE, 0x5d4037, [-0.19, y + 0.055, z], [0.02, 0.02, 0.02]));
@@ -115,8 +119,8 @@ function carrots() {
 // Spinach: a bunch of flat green leaves fanned out from pale stems.
 function spinach() {
   const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 12; i++) {
-    const ang = (i % 6 - 2.5) * 0.17;
+  for (let i = 0; i < 16; i++) {
+    const ang = (i % 8 - 3.5) * 0.15;
     const y = 0.025 + (i % 3) * 0.03 + Math.floor(i / 6) * 0.02;
     const base = new THREE.Vector3(0, y, 0.08);
     const g = SPHERE.clone();

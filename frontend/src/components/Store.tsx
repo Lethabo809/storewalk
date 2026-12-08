@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, productGeometry, sizeOf } from "./storeEnv";
+import { buildProduceAisle } from "./produceAisle";
 import { modelGeometry, modelMaterial } from "./productModels";
 
 const PHOTOS: Record<string, HTMLImageElement> = {};
@@ -184,26 +185,104 @@ export default function Store() {
     initShopSound(() => showSoundMenu());
 
     const selectable: THREE.Object3D[] = [];
-    const plankMat = new THREE.MeshLambertMaterial({ color: 0x8d6e63 });
-    const backMat = new THREE.MeshLambertMaterial({ color: 0xa1887f });
-    const bakeMat = new THREE.MeshLambertMaterial({ color: 0xffe0b2 });
-    const dairyMat = new THREE.MeshLambertMaterial({ color: 0xbbdefb });
-    const frozenMat = new THREE.MeshLambertMaterial({ color: 0xb2ebf2 });
-    const pantryMat = new THREE.MeshLambertMaterial({ color: 0xc5e1a5 });
-    const meatMat = new THREE.MeshLambertMaterial({ color: 0xeceff1 });
-    for (const [ax, side] of [[0, -1], [0, 1], [6, -1], [6, 1], [12, -1], [12, 1], [18, -1], [18, 1], [24, -1], [24, 1], [30, -1], [30, 1]]) {
-      for (let i = 0; i < 6; i++) {
-        const z = 1 - i * 2.5;
-        const back = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.0, 2.3), ax === 0 ? backMat : ax === 6 ? meatMat : ax === 12 ? bakeMat : ax === 18 ? dairyMat : ax === 24 ? frozenMat : pantryMat);
-        back.position.set(ax + side * 2.55, 1.0, z);
-        scene.add(back);
-        LEVEL_Y.forEach((y) => {
-          const plank = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 2.3), plankMat);
-          plank.position.set(ax + side * 2.2, y, z);
-          scene.add(plank);
-        });
-      }
+    // SHOPWALK_PRODUCE_FASCIA
+    // Full-length green produce branding, facing shoppers on both sides.
+    const fasciaCanvas = document.createElement("canvas");
+    fasciaCanvas.width = 2048;
+    fasciaCanvas.height = 128;
+    const fasciaCtx = fasciaCanvas.getContext("2d")!;
+    fasciaCtx.fillStyle = "#245c35";
+    fasciaCtx.fillRect(0, 0, 2048, 128);
+    fasciaCtx.fillStyle = "#f5f0d9";
+    fasciaCtx.font = "bold 76px sans-serif";
+    fasciaCtx.textAlign = "center";
+    fasciaCtx.textBaseline = "middle";
+    fasciaCtx.fillText("FRESH PRODUCE   •   FRUIT & VEGETABLES", 1024, 64);
+
+    const fasciaTexture = new THREE.CanvasTexture(fasciaCanvas);
+    fasciaTexture.colorSpace = THREE.SRGBColorSpace;
+
+    for (const side of [-1, 1] as const) {
+      const fascia = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.48, 15.0),
+        new THREE.MeshStandardMaterial({ color: 0x245c35, roughness: 0.65 })
+      );
+      fascia.position.set(side * 2.72, 2.48, -6.25);
+      scene.add(fascia);
+
+      const fasciaFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(14.7, 0.36),
+        new THREE.MeshBasicMaterial({ map: fasciaTexture })
+      );
+      fasciaFace.position.set(side * 2.625, 2.48, -6.25);
+      fasciaFace.rotation.y = -side * Math.PI / 2;
+      scene.add(fasciaFace);
+
+      // Warm light over the produce, not the neighbouring departments.
+      const produceLight = new THREE.PointLight(0xffe5b8, 9, 19, 2);
+      produceLight.position.set(side * 1.45, 2.75, -6.0);
+      scene.add(produceLight);
+
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(0.035, 0.025, 14.6),
+        new THREE.MeshBasicMaterial({ color: 0xffe8bd })
+      );
+      led.position.set(side * 2.48, 2.22, -6.25);
+      scene.add(led);
     }
+
+    // Price boards correspond to the six existing produce products.
+    const produceCardGroups = [
+      { side: -1 as const, ids: ["p1", "p2", "p3"] },
+      { side: 1 as const, ids: ["p4", "p5", "p6"] },
+    ];
+    const produceCardZ = [-0.25, -5.25, -10.25];
+
+    for (const group of produceCardGroups) {
+      group.ids.forEach((id, index) => {
+        const product = PRODUCTS.find((p) => p.id === id);
+        if (!product) return;
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 192;
+        const g = canvas.getContext("2d")!;
+        g.fillStyle = "#fff9e9";
+        g.fillRect(0, 0, 512, 192);
+        g.strokeStyle = "#315d3c";
+        g.lineWidth = 12;
+        g.strokeRect(6, 6, 500, 180);
+        g.textAlign = "center";
+        g.fillStyle = "#344b35";
+        g.font = "bold 42px sans-serif";
+        g.fillText(product.name.toUpperCase(), 256, 55);
+        g.font = "28px sans-serif";
+        g.fillText(product.weight, 256, 96);
+        g.fillStyle = "#1b5e20";
+        g.font = "bold 54px sans-serif";
+        g.fillText(`R ${(product.priceCents / 100).toFixed(2)}`, 256, 158);
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const card = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.82, 0.31),
+          new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
+        );
+        card.position.set(group.side * 1.55, 1.24, produceCardZ[index]);
+        card.rotation.y = -group.side * Math.PI / 2;
+        scene.add(card);
+
+        // Small timber foot supporting the price card.
+        const holder = new THREE.Mesh(
+          new THREE.BoxGeometry(0.09, 0.12, 0.12),
+          new THREE.MeshLambertMaterial({ color: 0x795438 })
+        );
+        holder.position.set(group.side * 1.55, 1.06, produceCardZ[index]);
+        scene.add(holder);
+      });
+    }
+
+    buildProduceAisle(scene, PRODUCTS);
 
     for (const [text, x] of [["1 · Fruit & Veg", 0], ["2 · Meat & Fish", 6], ["3 · Bakery", 12], ["4 · Dairy", 18], ["5 · Frozen", 24], ["6 · Pantry", 30]] as const) {
       const canvas = document.createElement("canvas");
@@ -635,7 +714,48 @@ export default function Store() {
 
   return (
     <div style={{ position: "fixed", inset: 0 }}>
-      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />\n
+      {/* On-screen movement joystick */}
+      <div
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          moveStick(e);
+        }}
+        onPointerMove={moveStick}
+        onPointerUp={resetStick}
+        onPointerCancel={resetStick}
+        onLostPointerCapture={resetStick}
+        style={{
+          position: "absolute",
+          zIndex: 10,
+          left: 28,
+          bottom: 35,
+          width: 140,
+          height: 140,
+          borderRadius: "50%",
+          background: "rgba(25, 45, 30, 0.35)",
+          border: "2px solid rgba(255,255,255,0.75)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          touchAction: "none",
+          userSelect: "none"
+        }}
+      >
+        <div
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: "50%",
+            background: "rgba(255,255,255,0.9)",
+            border: "2px solid #1b5e20",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
+            transform: `translate(${knob.x}px, ${knob.y}px)`,
+            pointerEvents: "none"
+          }}
+        />
+      </div>
+
 
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "12px 16px",
         background: "rgba(255,255,255,0.85)", fontWeight: 700, color: "#1b5e20",
