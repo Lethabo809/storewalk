@@ -181,6 +181,24 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
 
   // Lighting: even base light + a coloured light over each department
   scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b2a8, BASE_LIGHT));
+
+  // Shadows: one soft light from above does all the shadow work (cheap on phones)
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const shadowLight = new THREE.DirectionalLight(0xffffff, 0.45);
+  shadowLight.position.set(18, 12, -1);
+  shadowLight.target.position.set(15, 0, -4);
+  shadowLight.castShadow = true;
+  shadowLight.shadow.mapSize.set(2048, 2048);
+  shadowLight.shadow.camera.left = -22;
+  shadowLight.shadow.camera.right = 22;
+  shadowLight.shadow.camera.top = 16;
+  shadowLight.shadow.camera.bottom = -16;
+  shadowLight.shadow.camera.near = 1;
+  shadowLight.shadow.camera.far = 30;
+  shadowLight.shadow.bias = -0.0005;
+  shadowLight.shadow.normalBias = 0.02;
+  scene.add(shadowLight, shadowLight.target);
   AISLES.forEach((ax, i) => {
     const l = new THREE.PointLight(DEPT_LIGHT[i], SPOT_INTENSITY, 18, 1.5);
     l.position.set(ax, CEILING_Y - 0.4, -5);
