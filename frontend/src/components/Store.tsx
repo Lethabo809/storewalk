@@ -170,7 +170,7 @@ export default function Store() {
     scene.background = new THREE.Color(0xf4f1ea);
     const camera = new THREE.PerspectiveCamera(70, mount.clientWidth / mount.clientHeight, 0.1, 400);
     camera.rotation.order = "YXZ";
-    camera.position.set(12, 1.6, 14);
+    camera.position.set(15, 1.6, 18.2);
     scene.add(camera);
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));

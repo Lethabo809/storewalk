@@ -7,7 +7,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mixHex, skyState, type SkyState } from "./timeOfDay";
 
 // ---- Tuning knobs ----
-const FORECOURT = { x0: -4, x1: 34, z0: 7.6, z1: 16.6 }; // where the shopper may walk outside
+const FORECOURT = { x0: -4, x1: 34, z0: 7.6, z1: 18.6 }; // where the shopper may walk outside
 const DOOR_X = 15; // middle of the entrance
 const DOOR_Z = 7.17; // the glass sits just in front of the front wall
 const PANEL_W = 4.1; // width of each sliding glass panel
