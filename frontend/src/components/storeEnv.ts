@@ -8,7 +8,7 @@ import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 const CEILING_Y = 3.2;
 const BASE_LIGHT = 1.1; // overall brightness of the store
 const SPOT_INTENSITY = 30; // brightness of the coloured light over each department
-const REFLECTIONS = 0.6; // how shiny floor and glass look
+const REFLECTIONS = 1.0; // how shiny floor and glass look
 
 const AISLES = [0, 6, 12, 18, 24, 30];
 // Light colour over each department: produce, meat, bakery, dairy, frozen, pantry

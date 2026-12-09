@@ -374,6 +374,49 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     welcomeMatMat.needsUpdate = true;
   });
   box(8, 0.02, 0.3, DOOR_X, 0.01, DOOR_Z, std(0xcfd4d8, 0.4, 0.7)); // door threshold
+  new GLTFLoader().load("/models/bin.glb", (gltf) => {
+    const bin = gltf.scene;
+    bin.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        const b = new THREE.Box3().setFromObject(o);
+        const s = b.getSize(new THREE.Vector3());
+        console.log("bin-part", o.name, +s.x.toFixed(2), +s.y.toFixed(2), +s.z.toFixed(2), "minY", +b.min.y.toFixed(2));
+      }
+    });
+    const total = new THREE.Box3().setFromObject(bin).getSize(new THREE.Vector3());
+    console.log("bin-total", +total.x.toFixed(2), +total.y.toFixed(2), +total.z.toFixed(2));
+    bin.rotation.y = Math.PI;
+    const TARGET_H = 1.35; // bin height in scene units
+    const raw = new THREE.Box3().setFromObject(bin).getSize(new THREE.Vector3());
+    bin.scale.setScalar(TARGET_H / raw.y);
+    bin.updateMatrixWorld(true);
+    const fit = new THREE.Box3().setFromObject(bin);
+    const mid = fit.getCenter(new THREE.Vector3());
+    bin.position.set(DOOR_X + 7.6 - mid.x, -fit.min.y, 10.3 - mid.z);
+    bin.updateMatrixWorld(true);
+    const placed = new THREE.Box3().setFromObject(bin);
+    const signC = makeCanvas(256, 320);
+    const sg = signC.getContext("2d")!;
+    sg.fillStyle = "#1f7a3a";
+    sg.fillRect(0, 0, 256, 320);
+    sg.fillStyle = "#ffffff";
+    sg.textAlign = "center";
+    sg.textBaseline = "middle";
+    sg.font = "170px 'Segoe UI Symbol', 'Noto Sans Symbols 2', Arial, sans-serif";
+    sg.fillText("\u267B\uFE0E", 128, 120);
+    sg.font = "bold 44px Arial, sans-serif";
+    sg.fillText("RECYCLE", 128, 270);
+    const signTex = new THREE.CanvasTexture(signC);
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.34, 0.42),
+      new THREE.MeshBasicMaterial({ map: signTex }),
+    );
+    sign.position.set((placed.min.x + placed.max.x) / 2, placed.min.y + TARGET_H * 0.33, placed.max.z + 0.01);
+    scene.add(sign);
+    scene.add(bin);
+  });
+
 
   // =============== SLIDING DOORS ===============
   const glassMat = new THREE.MeshStandardMaterial({
@@ -789,7 +832,7 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   const leafMat = new THREE.MeshLambertMaterial({ color: 0x2e6b34 });
   const leafMats = [0x2e6b34, 0x3a7d3e, 0x24592b].map((c) => new THREE.MeshLambertMaterial({ color: c }));
   new GLTFLoader().load("/models/potted_plant.glb", (gltf) => {
-    const spots: [number, number][] = [[2.5, 8.6], [27.5, 8.6], [-2.5, 12], [32.5, 12]];
+    const spots: [number, number][] = [[2.5, 8.6], [27.5, 8.6], [-2.5, 12], [32.5, 12], [DOOR_X - 5.2, 8.2], [DOOR_X + 5.2, 8.2]];
     spots.forEach(([tx, tz], k) => {
       const plant = gltf.scene.clone(true);
       plant.scale.setScalar(2.2);
