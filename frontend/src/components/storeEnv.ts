@@ -302,7 +302,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   // frozen (doors), pantry
   AISLES.forEach((ax, i) => {
     for (const side of [-1, 1] as const) {
-      if (i !== 0) fixtureRun(scene, ax, side, i, i === 3 || i === 4, i === 4);
+      if (i !== 0 && !(i === 5 && side === 1)) fixtureRun(scene, ax, side, i, i === 3 || i === 4, i === 4);
     }
   });
 
@@ -331,6 +331,9 @@ const SIZES: Record<string, [number, number, number]> = {
   f5: [0.06, 0.4, 0.4], f6: [0.14, 0.4, 0.28],
   g1: [0.2, 0.44, 0.34], g2: [0.16, 0.36, 0.26], g3: [0.1, 0.3, 0.26], g4: [0.2, 0.4, 0.2],
   g5: [0.16, 0.36, 0.26], g6: [0.2, 0.2, 0.2],
+  k1: [0.07, 0.123, 0.07], k2: [0.07, 0.123, 0.07], k3: [0.07, 0.123, 0.07],
+  k4: [0.07, 0.123, 0.07], k5: [0.07, 0.123, 0.07], k6: [0.1, 0.2, 0.07],
+  k7: [0.06, 0.123, 0.06], k8: [0.07, 0.123, 0.07], k9: [0.06, 0.123, 0.06],
 };
 export const sizeOf = (id: string): [number, number, number] => SIZES[id] ?? [0.4, 0.35, 0.4];
 

@@ -65,6 +65,15 @@ export const PRODUCTS: Product[] = [
   { id: "p11", name: "Oranges", priceCents: 599, weight: "loose", stock: 8, color: 0xfb8c00 },
   { id: "p12", name: "Green pepper", priceCents: 899, weight: "loose", stock: 8, color: 0x388e3c },
   { id: "p13", name: "Red pepper", priceCents: 1099, weight: "loose", stock: 8, color: 0xd32f2f },
+  { id: "k1", name: "Pepsi", priceCents: 1399, weight: "330 ml", stock: 24, color: 0x1565c0 },
+  { id: "k2", name: "Cola", priceCents: 1399, weight: "330 ml", stock: 24, color: 0xc62828 },
+  { id: "k3", name: "Soda", priceCents: 1299, weight: "330 ml", stock: 24, color: 0x757575 },
+  { id: "k4", name: "Monster Zero Ultra", priceCents: 2499, weight: "500 ml", stock: 24, color: 0x212121 },
+  { id: "k5", name: "Monster Pipeline Punch", priceCents: 2699, weight: "355 ml", stock: 24, color: 0x7b1fa2 },
+  { id: "k6", name: "Fruit juice", priceCents: 2999, weight: "1 L", stock: 24, color: 0xfb8c00 },
+  { id: "k7", name: "Red Bull", priceCents: 2599, weight: "250 ml", stock: 24, color: 0x1976d2 },
+  { id: "k8", name: "Fanta Grape", priceCents: 1399, weight: "330 ml", stock: 24, color: 0x6a1b9a },
+  { id: "k9", name: "Red Bull Green", priceCents: 2699, weight: "250 ml", stock: 24, color: 0x2e7d32 },
 ];
 
 // SECTION LAYOUT: every product owns one fixed section of shelf.

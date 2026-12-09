@@ -45,3 +45,15 @@ export const INFO: Record<string, { icon: string; about: string }> = {
   p12: { icon: "🫑", about: "A crisp green pepper." },
   p13: { icon: "🫑", about: "A sweet red pepper." },
 };
+
+Object.assign(INFO, {
+  k1: { icon: "🥤", about: "Ice cold Pepsi in a can." },
+  k2: { icon: "🥤", about: "Classic cola in a can." },
+  k3: { icon: "🥤", about: "Fizzy soda in a can." },
+  k4: { icon: "⚡", about: "Monster Zero Ultra, zero sugar energy drink." },
+  k5: { icon: "⚡", about: "Monster Pipeline Punch energy drink." },
+  k6: { icon: "🧃", about: "Fruit juice, 1 litre carton." },
+  k7: { icon: "⚡", about: "Red Bull energy drink." },
+  k8: { icon: "🥤", about: "Grape Fanta in a can." },
+  k9: { icon: "⚡", about: "Red Bull Green Edition energy drink." },
+});

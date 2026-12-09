@@ -7,6 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
+import { buildBeverageFridges } from "./beverageFridges";
+import { buildBeverageDecor } from "./beverageDecor";
+import { buildBeverageWall } from "./beverageWall";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
@@ -225,6 +228,9 @@ export default function Store() {
 
     buildProduceAisle(scene, PRODUCTS);
     buildProduceDisplays(scene, selectable);
+    buildBeverageFridges(scene, selectable);
+    buildBeverageDecor(scene);
+    buildBeverageWall(scene);
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
@@ -234,7 +240,7 @@ export default function Store() {
       ["3", "BAKERY", ["BREAD", "SCONES", "CAKES"], ["ROLLS", "PASTRIES", "MUFFINS"], 12],
       ["4", "DAIRY", ["MILK", "CHEESE", "YOGHURT"], ["EGGS", "BUTTER", "CREAM"], 18],
       ["5", "FROZEN", ["ICE CREAM", "VEGETABLES", "READY MEALS"], ["CHIPS", "PIZZA", "FISH FINGERS"], 24],
-      ["6", "PANTRY", ["RICE", "PASTA", "TINNED FOOD"], ["SPICES", "SAUCES", "OILS"], 30],
+      ["6", "BEVERAGES", ["COLA", "ENERGY DRINKS", "JUICE"], ["SODA", "MONSTER", "RED BULL"], 30],
     ];
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.4, metalness: 0.8 });
     const edgeMat = new THREE.MeshStandardMaterial({ color: 0x0d3b1c, roughness: 0.55 });
@@ -376,8 +382,10 @@ export default function Store() {
       const plain = new THREE.MeshLambertMaterial({ color: p.color });
       boxMats[p.id] = [label, label, plain, plain, label, plain];
     }
+    const EMPTY_SHELVES = true; // true = shelves empty, start the other aisles from scratch
     for (const slot of SLOTS) {
       const product = byId.get(slot.productId);
+      if (EMPTY_SHELVES) continue; // only frames and dividers stay
       if (product && /^p[1-6]$/.test(product.id)) continue; // real crates only
       if (!product) continue;
       const item = new THREE.Mesh(
@@ -511,7 +519,9 @@ export default function Store() {
         ray.setFromCamera(ndc, camera);
         const pool = [...selectable.filter((o) => o.visible), ...trayItemsRef.current];
         const hit = ray.intersectObjects(pool, false)[0];
-        if (hit && hit.object.userData.tray) {
+        if (hit && hit.object.userData.door) {
+          hit.object.userData.door.toggle();
+        } else if (hit && hit.object.userData.tray) {
           returnPosRef.current = hit.object.getWorldPosition(new THREE.Vector3());
           setSelectedId(null);
           setPendingReturn(hit.object.userData.productId as string);
@@ -845,7 +855,7 @@ export default function Store() {
         display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span>
           StoreWalk
-          {([["Produce", 0], ["Meat & fish", 6], ["Bakery", 12], ["Dairy", 18], ["Frozen", 24], ["Pantry", 30]] as const).map(([label, x]) => (
+          {([["Produce", 0], ["Meat & fish", 6], ["Bakery", 12], ["Dairy", 18], ["Frozen", 24], ["Beverages", 30]] as const).map(([label, x]) => (
             <button key={label} onClick={() => walkRef.current(x)}
               style={{ marginLeft: 8, padding: "4px 10px", borderRadius: 8, fontSize: 13,
                 border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20" }}>

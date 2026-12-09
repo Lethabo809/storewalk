@@ -22,6 +22,15 @@ export const MODEL_FILES: Record<string, string> = {
   p11: "orange_fixed.glb",
   p12: "green_pepper_fixed.glb",
   p13: "red_pepper_fixed.glb",
+  k1: "pepsi_lite.glb",
+  k2: "simple_cola_can_lite.glb",
+  k3: "soda_can_lite.glb",
+  k4: "monster_zero_ultra_lite.glb",
+  k5: "monster_energy_pipeline_punch_355ml_jpn_lite.glb",
+  k6: "juice_lite.glb",
+  k7: "red_bull_energy_drink_can_lite.glb",
+  k8: "grape_fanta_can_lite.glb",
+  k9: "redbull__green_energy_drink_can_lite.glb",
 };
 
 export default function ModelViewer({ file, title, price, onClose }: {
