@@ -240,8 +240,21 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   box(scene, 0.22, 0.35, 28, -4.9, 0.175, -4, skirt);
   box(scene, 0.2, H, 28, 35, H / 2, -4, wallMat); // right
   box(scene, 0.22, 0.35, 28, 34.9, 0.175, -4, skirt);
-  box(scene, 16, H, 0.2, 3, H / 2, 7, wallMat); // front, with an entrance gap in the middle
-  box(scene, 16, H, 0.2, 27, H / 2, 7, wallMat);
+  const WIN_LO = 1.1, WIN_HI = 2.7;
+  const frontSegs: [number, number, [number, number][]][] = [
+    [-5, 11, [[-1.4, 2.4], [3.6, 7.4]]],
+    [19, 35, [[22.6, 26.4], [27.6, 31.4]]],
+  ];
+  for (const [x0, x1, gaps] of frontSegs) {
+    box(scene, x1 - x0, WIN_LO, 0.2, (x0 + x1) / 2, WIN_LO / 2, 7, wallMat);
+    box(scene, x1 - x0, H - WIN_HI, 0.2, (x0 + x1) / 2, WIN_HI + (H - WIN_HI) / 2, 7, wallMat);
+    let cur = x0;
+    for (const [g0, g1] of gaps) {
+      box(scene, g0 - cur, WIN_HI - WIN_LO, 0.2, (cur + g0) / 2, (WIN_LO + WIN_HI) / 2, 7, wallMat);
+      cur = g1;
+    }
+    box(scene, x1 - cur, WIN_HI - WIN_LO, 0.2, (cur + x1) / 2, (WIN_LO + WIN_HI) / 2, 7, wallMat);
+  }
   box(scene, 8, H - 2.7, 0.2, 15, 2.7 + (H - 2.7) / 2, 7, wallMat);
   const door = new THREE.Mesh(
     new THREE.PlaneGeometry(8, 2.7),

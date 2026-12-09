@@ -662,6 +662,7 @@ export default function Store() {
           flies.splice(i, 1);
         }
       }
+      if (Math.random() < 0.03) console.log("pickup-check", { x: +camera.position.x.toFixed(1), z: +camera.position.z.toFixed(1), dist: +Math.hypot(camera.position.x - 7.9, camera.position.z - 9.6).toFixed(1), hasTrolley, menuOpen });
       if (!hasTrolley && outside.nearRack(camera)) {
         outside.takeTrolley();
         hasTrolley = true;

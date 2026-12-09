@@ -7,7 +7,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mixHex, skyState, type SkyState } from "./timeOfDay";
 
 // ---- Tuning knobs ----
-const FORECOURT = { x0: -4, x1: 34, z0: 7.6, z1: 16.6 }; // where the shopper may walk outside
+const FORECOURT = { x0: -4, x1: 34, z0: 7.6, z1: 18.6 }; // where the shopper may walk outside
 const DOOR_X = 15; // middle of the entrance
 const DOOR_Z = 7.17; // the glass sits just in front of the front wall
 const PANEL_W = 4.1; // width of each sliding glass panel
@@ -309,70 +309,49 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   mainSign.position.set(15, 3.7, 7.41);
   scene.add(mainSign);
 
-  box(14, 0.9, 3.0, 15, 3.5, 8.9, std(0xe8e6e0, 0.7)); // entrance canopy
-  const fasciaC = document.createElement("canvas");
-  fasciaC.width = 2048;
-  fasciaC.height = 200;
-  {
-    const g = fasciaC.getContext("2d")!;
-    const bg = g.createLinearGradient(0, 0, 0, 200);
-    bg.addColorStop(0, "#1f6b32");
-    bg.addColorStop(1, "#0d3b1c");
-    g.fillStyle = bg;
-    g.fillRect(0, 0, 2048, 200);
-    g.strokeStyle = "#e9f5dc";
-    g.lineWidth = 3;
-    g.strokeRect(14, 14, 2020, 172);
-    g.strokeStyle = "#7ccf6b";
-    g.lineWidth = 2;
-    g.strokeRect(24, 24, 2000, 152);
-    const leaf = (cx: number, dir: number) => {
-      g.save();
-      g.translate(cx, 96);
-      g.scale(dir, 1);
-      g.fillStyle = "#7ccf6b";
-      g.beginPath();
-      g.moveTo(0, 40);
-      g.bezierCurveTo(-45, 10, -30, -40, 30, -50);
-      g.bezierCurveTo(45, 0, 30, 35, 0, 40);
-      g.fill();
-      g.strokeStyle = "#0d3b1c";
-      g.lineWidth = 4;
-      g.beginPath();
-      g.moveTo(0, 40);
-      g.quadraticCurveTo(8, 0, 26, -38);
-      g.stroke();
-      g.restore();
-    };
-    leaf(400, 1);
-    leaf(1648, -1);
-    g.textAlign = "left";
-    g.textBaseline = "alphabetic";
-    g.font = "900 110px 'Arial Black', Arial, sans-serif";
-    const SP = 20;
-    const wid = (t: string) => t.split("").reduce((a, ch) => a + g.measureText(ch).width + SP, 0);
-    const draw = (t: string, x: number, col: string) => {
-      g.fillStyle = col;
-      let cx = x;
-      for (let i = 0; i < t.length; i++) {
-        g.fillText(t[i], cx, 120);
-        cx += g.measureText(t[i]).width + SP;
-      }
-    };
-    const startX = (2048 - (wid("STORE") + wid("WALK") - SP)) / 2;
-    draw("STORE", startX, "#ffffff");
-    draw("WALK", startX + wid("STORE"), "#8fe07a");
-    g.textAlign = "center";
-    g.font = "italic 34px Georgia, serif";
-    g.fillStyle = "#d7f0c8";
-    g.fillText("Shop like you are there!", 1024, 162);
-  }
-  const fasciaTex = new THREE.CanvasTexture(fasciaC);
-  fasciaTex.colorSpace = THREE.SRGBColorSpace;
-  fasciaTex.anisotropy = 8;
-  const fasciaSign = new THREE.Mesh(new THREE.PlaneGeometry(8, (8 * 200) / 2048), new THREE.MeshBasicMaterial({ map: fasciaTex, toneMapped: false }));
-  fasciaSign.position.set(DOOR_X, 3.5, 10.41);
+  box(14, 2.2, 3.0, 15, 4.15, 8.9, std(0xe8e6e0, 0.7)); // entrance canopy
+  const fasciaMat = new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false });
+  const fasciaSign = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fasciaMat);
+  fasciaSign.scale.set(8, 0.8, 1); // placeholder until the PNG loads
+  fasciaSign.position.set(DOOR_X, 4.15, 10.41);
   scene.add(fasciaSign);
+  new THREE.TextureLoader().load("/storewalk-sign.png", (tex) => {
+    // flood-fill from the edges so only the white OUTSIDE the sign becomes see-through
+    const src = tex.image as HTMLImageElement;
+    const W = src.width, Hh = src.height;
+    const cv = makeCanvas(W, Hh);
+    const cg = cv.getContext("2d", { willReadFrequently: true })!;
+    cg.drawImage(src, 0, 0);
+    const data = cg.getImageData(0, 0, W, Hh);
+    const px = data.data;
+    const seen = new Uint8Array(W * Hh);
+    const stack: number[] = [];
+    for (let x = 0; x < W; x++) stack.push(x, (Hh - 1) * W + x);
+    for (let y = 0; y < Hh; y++) stack.push(y * W, y * W + W - 1);
+    while (stack.length) {
+      const p = stack.pop()!;
+      if (seen[p]) continue;
+      seen[p] = 1;
+      const i = p * 4;
+      if (px[i] < 238 || px[i + 1] < 238 || px[i + 2] < 238) continue;
+      px[i + 3] = 0;
+      const x = p % W;
+      if (x > 0) stack.push(p - 1);
+      if (x < W - 1) stack.push(p + 1);
+      if (p >= W) stack.push(p - W);
+      if (p < W * (Hh - 1)) stack.push(p + W);
+    }
+    cg.putImageData(data, 0, 0);
+    const ct = new THREE.CanvasTexture(cv);
+    ct.colorSpace = THREE.SRGBColorSpace;
+    ct.anisotropy = 16;
+    const ratio = W / Hh;
+    const h = Math.min(2.0, 6 / ratio);
+    fasciaSign.scale.set(h * ratio, h, 1);
+    fasciaMat.map = ct;
+    fasciaMat.alphaTest = 0.4;
+    fasciaMat.needsUpdate = true;
+  });
   for (const px of [8.3, 21.7]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.05, 10), std(0xcfd4d8, 0.35, 0.7));
     post.position.set(px, 1.525, 10.2);
@@ -383,14 +362,14 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   const welcomeMatMat = new THREE.MeshStandardMaterial({ roughness: 0.95, transparent: true });
   const welcomeMat = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), welcomeMatMat);
   welcomeMat.rotation.x = -Math.PI / 2;
-  welcomeMat.scale.set(5, 2.5, 1);
-  welcomeMat.position.set(DOOR_X, 0.02, 8.6);
+  welcomeMat.scale.set(8, 4, 1);
+  welcomeMat.position.set(DOOR_X, 0.02, 9.3);
   scene.add(welcomeMat);
   new THREE.TextureLoader().load("/welcome-mat.png", (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 16;
     const img = tex.image as HTMLImageElement;
-    welcomeMat.scale.set(5, 5 * (img.height / img.width), 1);
+    welcomeMat.scale.set(8, 8 * (img.height / img.width), 1);
     welcomeMatMat.map = tex;
     welcomeMatMat.needsUpdate = true;
   });
@@ -401,16 +380,46 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     color: 0xcfe9ff, roughness: 0.05, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false,
   });
   const alu = std(0xcfd4d8, 0.35, 0.7);
+  const brushed = std(0xb9c0c6, 0.3, 0.85);
+  const doorStreakC = makeCanvas(256, 256);
+  {
+    const g = doorStreakC.getContext("2d")!;
+    g.fillStyle = "rgba(255,255,255,0.16)";
+    g.beginPath();
+    g.moveTo(90, 0); g.lineTo(150, 0); g.lineTo(40, 256); g.lineTo(-20, 256);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,0.09)";
+    g.beginPath();
+    g.moveTo(190, 0); g.lineTo(215, 0); g.lineTo(105, 256); g.lineTo(80, 256);
+    g.closePath();
+    g.fill();
+  }
+  const doorStreakTex = new THREE.CanvasTexture(doorStreakC);
+  doorStreakTex.colorSpace = THREE.SRGBColorSpace;
+  const doorStreakMat = new THREE.MeshBasicMaterial({
+    map: doorStreakTex, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
+  });
   const makePanel = (inner: 1 | -1) => {
     const g = new THREE.Group();
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(PANEL_W, 2.7), glassMat);
     glass.renderOrder = 5;
     g.add(glass);
-    box(PANEL_W, 0.14, 0.07, 0, 1.28, 0, alu, g);
-    box(PANEL_W, 0.14, 0.07, 0, -1.28, 0, alu, g);
-    box(0.1, 2.7, 0.07, -PANEL_W / 2 + 0.05, 0, 0, alu, g);
-    box(0.1, 2.7, 0.07, PANEL_W / 2 - 0.05, 0, 0, alu, g);
-    box(0.04, 0.7, 0.1, inner * (PANEL_W / 2 - 0.14), 0, 0, alu, g); // pull handle
+    const streak = new THREE.Mesh(new THREE.PlaneGeometry(PANEL_W, 2.7), doorStreakMat);
+    streak.position.z = 0.012;
+    streak.renderOrder = 6;
+    g.add(streak);
+    box(PANEL_W, 0.3, 0.09, 0, -1.2, 0, brushed, g); // kick plate
+    box(PANEL_W, 0.16, 0.09, 0, 1.27, 0, brushed, g); // top rail
+    box(0.12, 2.7, 0.09, -PANEL_W / 2 + 0.06, 0, 0, brushed, g);
+    box(0.12, 2.7, 0.09, PANEL_W / 2 - 0.06, 0, 0, brushed, g);
+    const barX = inner * (PANEL_W / 2 - 0.24);
+    for (const fz of [0.085, -0.085]) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.1, 10), brushed);
+      bar.position.set(barX, -0.05, fz);
+      g.add(bar);
+      for (const sy of [-0.5, 0.4]) box(0.03, 0.03, 0.06, barX, sy, fz > 0 ? 0.055 : -0.055, brushed, g);
+    }
     g.position.set(0, 1.35, DOOR_Z);
     scene.add(g);
     return g;
@@ -422,7 +431,185 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   leftPanel.position.x = LEFT_CLOSED;
   rightPanel.position.x = RIGHT_CLOSED;
   box(0.5, 0.14, 0.14, DOOR_X, 2.78, 7.3, std(0x222427, 0.5)); // sensor
+  box(8.5, 0.32, 0.2, DOOR_X, 2.86, 7.22, brushed); // track housing above the doors
+  for (const sx of [-4.25, 4.25]) box(0.14, 2.75, 0.16, DOOR_X + sx, 1.375, 7.2, brushed);
   let door = 0; // 0 = closed, 1 = fully open
+
+  // =============== ENTRANCE BUILDING: brick base, shopfront windows, trim, lights ===============
+  const darkTrim = std(0x2a2d31, 0.6);
+
+  // brick base along the front wall (both sides of the doors)
+  const brickC = makeCanvas(256, 128);
+  {
+    const g = brickC.getContext("2d")!;
+    g.fillStyle = "#cfc8bb";
+    g.fillRect(0, 0, 256, 128);
+    const palette = ["#8c5a45", "#9a6450", "#7d4f3e", "#a46d56", "#865543"];
+    for (let r = 0; r < 8; r++) {
+      const off = r % 2 ? 16 : 0;
+      for (let b = -1; b < 9; b++) {
+        g.fillStyle = palette[Math.floor(rnd(r * 17 + b + 3) * palette.length)];
+        g.fillRect(b * 32 + off + 1, r * 16 + 1, 30, 14);
+      }
+    }
+  }
+  const brickTex = new THREE.CanvasTexture(brickC);
+  brickTex.wrapS = brickTex.wrapT = THREE.RepeatWrapping;
+  brickTex.repeat.set(16 / 1.8, 1.0 / 0.6);
+  brickTex.colorSpace = THREE.SRGBColorSpace;
+  brickTex.anisotropy = 8;
+  const brickMat = new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.95 });
+  for (const cx of [3, 27]) {
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(16, 1.0), brickMat);
+    base.position.set(cx, 0.5, 7.12);
+    scene.add(base);
+    box(16, 0.08, 0.1, cx, 1.04, 7.15, darkTrim); // cap rail on top of the bricks
+  }
+
+  // shopfront windows: tinted glass, thin frames, frosted vinyl band, a glimpse of the lit shop
+  const interiorC = makeCanvas(256, 128);
+  {
+    const g = interiorC.getContext("2d")!;
+    const gr = g.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, "#eaf6fd");
+    gr.addColorStop(0.55, "#c4e0f0");
+    gr.addColorStop(1, "#9fc6dc");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 256, 128);
+    g.fillStyle = "rgba(255,255,255,0.5)";
+    for (const [cx, cy, r] of [[50, 30, 22], [78, 24, 28], [110, 32, 20], [190, 40, 24], [218, 34, 18]]) {
+      g.beginPath();
+      g.ellipse(cx, cy, r * 1.6, r * 0.6, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    const hz = g.createLinearGradient(0, 80, 0, 128);
+    hz.addColorStop(0, "rgba(120,150,120,0)");
+    hz.addColorStop(1, "rgba(120,150,120,0.35)");
+    g.fillStyle = hz;
+    g.fillRect(0, 80, 256, 48);
+  }
+  const interiorTex = new THREE.CanvasTexture(interiorC);
+  interiorTex.colorSpace = THREE.SRGBColorSpace;
+  const interiorMat = new THREE.MeshBasicMaterial({ map: interiorTex, toneMapped: false });
+
+  const streakC = makeCanvas(256, 128);
+  {
+    const g = streakC.getContext("2d")!;
+    g.fillStyle = "rgba(255,255,255,0.34)";
+    g.beginPath();
+    g.moveTo(60, 0); g.lineTo(120, 0); g.lineTo(60, 128); g.lineTo(0, 128);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "rgba(255,255,255,0.22)";
+    g.beginPath();
+    g.moveTo(150, 0); g.lineTo(175, 0); g.lineTo(115, 128); g.lineTo(90, 128);
+    g.closePath();
+    g.fill();
+  }
+  const streakTex = new THREE.CanvasTexture(streakC);
+  streakTex.colorSpace = THREE.SRGBColorSpace;
+  const streakMat = new THREE.MeshBasicMaterial({ map: streakTex, transparent: true, depthWrite: false, toneMapped: false });
+
+  const vinylC = makeCanvas(1024, 64);
+  {
+    const g = vinylC.getContext("2d")!;
+    g.fillStyle = "rgba(238,246,242,0.62)";
+    g.fillRect(0, 0, 1024, 64);
+    g.fillStyle = "#1b5e20";
+    g.font = "bold 36px Arial, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    for (let x = 128; x < 1024; x += 256) g.fillText("STOREWALK", x, 33);
+    g.fillStyle = "rgba(27,94,32,0.55)";
+    g.fillRect(0, 0, 1024, 4);
+    g.fillRect(0, 60, 1024, 4);
+  }
+  const vinylTex = new THREE.CanvasTexture(vinylC);
+  vinylTex.colorSpace = THREE.SRGBColorSpace;
+  vinylTex.anisotropy = 8;
+  const vinylMat = new THREE.MeshBasicMaterial({ map: vinylTex, transparent: true, depthWrite: false, toneMapped: false });
+  const shopGlass = new THREE.MeshStandardMaterial({
+    color: 0xe3f3ff, roughness: 0.02, metalness: 0.6, transparent: true, opacity: 0.1, depthWrite: false,
+  });
+  const stoneSill = std(0xcfcfcf, 0.8);
+
+  const makeShopWindow = (cx: number) => {
+    const WW = 3.8, WH = 1.6, WY = 1.9;
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(WW, WH), interiorMat);
+    back.position.set(cx, WY, 7.115);
+    scene.add(back);
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(WW, WH), shopGlass);
+    glass.position.set(cx, WY, 7.13);
+    glass.renderOrder = 4;
+    scene.add(glass);
+    const streak = new THREE.Mesh(new THREE.PlaneGeometry(WW, WH), streakMat);
+    streak.position.set(cx, WY, 7.135);
+    streak.renderOrder = 5;
+    scene.add(streak);
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(WW, 0.24), vinylMat);
+    band.position.set(cx, WY - 0.05, 7.14);
+    band.renderOrder = 6;
+    scene.add(band);
+    box(WW + 0.16, 0.08, 0.1, cx, WY + WH / 2 + 0.04, 7.17, darkTrim);
+    box(WW + 0.16, 0.08, 0.1, cx, WY - WH / 2 - 0.04, 7.17, darkTrim);
+    box(0.08, WH + 0.16, 0.1, cx - WW / 2 - 0.04, WY, 7.17, darkTrim);
+    box(0.08, WH + 0.16, 0.1, cx + WW / 2 + 0.04, WY, 7.17, darkTrim);
+    box(0.06, WH, 0.08, cx, WY, 7.165, darkTrim); // centre mullion
+    box(WW + 0.4, 0.07, 0.3, cx, WY - WH / 2 - 0.12, 7.24, stoneSill); // stone sill
+  };
+  makeShopWindow(0.5);
+  makeShopWindow(5.5);
+  makeShopWindow(24.5);
+  makeShopWindow(29.5);
+
+  // OPEN sign beside the doors
+  const openC = makeCanvas(256, 128);
+  {
+    const g = openC.getContext("2d")!;
+    g.fillStyle = "#15181b";
+    g.fillRect(0, 0, 256, 128);
+    g.strokeStyle = "#7ccf6b";
+    g.lineWidth = 6;
+    g.strokeRect(8, 8, 240, 112);
+    g.fillStyle = "#9be887";
+    g.font = "bold 76px Arial, sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText("OPEN", 128, 68);
+  }
+  const openTex = new THREE.CanvasTexture(openC);
+  openTex.colorSpace = THREE.SRGBColorSpace;
+  const openSign = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.45), new THREE.MeshBasicMaterial({ map: openTex, toneMapped: false }));
+  openSign.position.set(20.1, 1.7, 7.135);
+  scene.add(openSign);
+
+  // canopy trim: dark top ledge and a green lip under the sign
+  box(14.3, 0.14, 3.2, 15, 5.32, 8.9, darkTrim);
+  box(14.1, 0.16, 0.1, 15, 3.0, 10.45, green);
+
+  // lamps above the banner, with a light wash that gets stronger at night
+  const washC = makeCanvas(4, 64);
+  {
+    const g = washC.getContext("2d")!;
+    const gr = g.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, "rgba(255,240,200,0.9)");
+    gr.addColorStop(1, "rgba(255,240,200,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 4, 64);
+  }
+  const bannerWash = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(washC), transparent: true, opacity: 0.15,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  const wash = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 1.4), bannerWash);
+  wash.position.set(DOOR_X, 4.55, 10.43);
+  scene.add(wash);
+  const lampBulb = new THREE.MeshBasicMaterial({ color: 0xfff1c4, toneMapped: false });
+  for (const lx of [12.5, 15, 17.5]) {
+    box(0.3, 0.1, 0.2, lx, 5.3, 10.62, darkTrim);
+    box(0.04, 0.04, 0.25, lx, 5.32, 10.5, darkTrim);
+    box(0.18, 0.03, 0.12, lx, 5.24, 10.62, lampBulb);
+  }
 
   // =============== TROLLEY BAY ===============
   const steel = std(0xaeb6bd, 0.35, 0.8);
@@ -612,6 +799,7 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     bulbMat.color.setHex(mixHex(0x8a8f95, 0xfff1c4, s.lamps));
     soffitMat.color.setHex(mixHex(0xbfc3c7, 0xfff1c4, s.lamps));
     poolMat.opacity = s.lamps * 0.55;
+    bannerWash.opacity = 0.12 + s.lamps * 0.5;
 
     moonish = s.sunVisible < 0.05 && s.moonVisible > 0.05;
     sunLight.color.setHex(moonish ? 0x9db4ff : s.sunColor);
@@ -663,7 +851,7 @@ export function buildOutside(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
     isOutside: (cam) => cam.position.z > FRONT_Z,
 
-    nearRack: (cam, radius = 3.5) => Math.hypot(cam.position.x - RACK.x, cam.position.z - RACK.z) < radius,
+    nearRack: (cam, radius = 1.5) => Math.hypot(cam.position.x - RACK.x, cam.position.z - RACK.z) < radius,
 
     takeTrolley: () => {
       for (let i = trolleys.length - 1; i >= 0; i--) {
