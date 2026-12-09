@@ -3,6 +3,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildBackWall, makeCrateLabelTexture, makeCrateSlatTexture } from "./produceDecor";
+import { buildPriceTicket } from "./produceTickets";
+import { PRODUCTS } from "../data/storeData";
 
 export type Kind =
   | "tomato" | "apple" | "orange" | "banana" | "carrot"
@@ -39,11 +41,16 @@ const ITEMS: Record<string, Item> = {
   apple: { fruits: [{ file: "apple_lite.glb", size: 0.09, stepX: 0.095, stepZ: 0.095, stepY: 0.08, yawJitter: 6.28 }] },
   carrot: { fruits: [{ file: "carrot_lite.glb", size: 0.26, orient: "lie", stepX: 0.27, stepZ: 0.05, stepY: 0.045, yawJitter: 0.2 }] },
   cabbage: { fruits: [{ file: "cabbage_lite.glb", size: 0.24, stepX: 0.25, stepZ: 0.25, stepY: 0.2, yawJitter: 6.28 }] },
-  onion: { fruits: [{ file: "onion_lite.glb", size: 0.09, stepX: 0.095, stepZ: 0.095, stepY: 0.08, yawJitter: 6.28 }] },
+  onion: { fruits: [{ file: "onion_fixed.glb", size: 0.09, stepX: 0.095, stepZ: 0.095, stepY: 0.08, yawJitter: 6.28 }] },
+  redapple: { fruits: [{ file: "red_apple.glb", size: 0.09, stepX: 0.095, stepZ: 0.095, stepY: 0.08, yawJitter: 6.28 }] },
+  orange: { fruits: [{ file: "orange_fixed.glb", size: 0.085, stepX: 0.09, stepZ: 0.09, stepY: 0.075, yawJitter: 6.28 }] },
+  lemon: { fruits: [{ file: "lemon.glb", size: 0.085, stepX: 0.09, stepZ: 0.09, stepY: 0.07, yawJitter: 6.28 }] },
+  pineapple: { fruits: [{ file: "pineapple.glb", size: 0.28, orient: "lie", stepX: 0.29, stepZ: 0.13, stepY: 0.11, yawJitter: 0.25 }] },
+  watermelon: { fruits: [{ file: "watermelon.glb", size: 0.3, stepX: 0.31, stepZ: 0.31, stepY: 0.25, yawJitter: 6.28 }] },
   peppers: {
     fruits: [
-      { file: "green_pepper_lite.glb", size: 0.11, stepX: 0.115, stepZ: 0.115, stepY: 0.1, yawJitter: 6.28, part: [0, 0.5] },
-      { file: "red_pepper_lite.glb", size: 0.11, stepX: 0.115, stepZ: 0.115, stepY: 0.1, yawJitter: 6.28, part: [0.5, 1] },
+      { file: "green_pepper_fixed.glb", size: 0.11, stepX: 0.115, stepZ: 0.115, stepY: 0.1, yawJitter: 6.28, part: [0, 0.5] },
+      { file: "red_pepper_fixed.glb", size: 0.11, stepX: 0.115, stepZ: 0.115, stepY: 0.1, yawJitter: 6.28, part: [0.5, 1] },
     ],
   },
 };
@@ -51,12 +58,17 @@ const ITEMS: Record<string, Item> = {
 // Crate positions along the aisle (same spots as the old bins / price cards).
 const SLOTS: { side: -1 | 1; z: number; item: string }[] = [
   { side: -1, z: -0.25, item: "tomato" },
-  { side: -1, z: -5.25, item: "banana" },
-  { side: -1, z: -10.25, item: "apple" },
+  { side: -1, z: -1.75, item: "banana" },
+  { side: -1, z: -3.25, item: "apple" },
+  { side: -1, z: -4.75, item: "redapple" },
+  { side: -1, z: -6.25, item: "orange" },
+  { side: -1, z: -7.75, item: "lemon" },
   { side: 1, z: -0.25, item: "carrot" },
-  { side: 1, z: -5.25, item: "cabbage" },
-  { side: 1, z: -7.75, item: "peppers" },
-  { side: 1, z: -10.25, item: "onion" },
+  { side: 1, z: -1.75, item: "cabbage" },
+  { side: 1, z: -3.25, item: "peppers" },
+  { side: 1, z: -4.75, item: "onion" },
+  { side: 1, z: -6.25, item: "pineapple" },
+  { side: 1, z: -7.75, item: "watermelon" },
 ];
 
 const LABELS: Record<string, { title: string; sub: string }> = {
@@ -67,6 +79,11 @@ const LABELS: Record<string, { title: string; sub: string }> = {
   cabbage: { title: "CABBAGE", sub: "Fresh green heads" },
   onion: { title: "ONIONS", sub: "Brown, for everyday cooking" },
   peppers: { title: "PEPPERS", sub: "Green & red" },
+  redapple: { title: "RED APPLES", sub: "Crisp & sweet" },
+  orange: { title: "ORANGES", sub: "Juicy & sweet" },
+  lemon: { title: "LEMONS", sub: "Zesty & fresh" },
+  pineapple: { title: "PINEAPPLE", sub: "Golden & sweet" },
+  watermelon: { title: "WATERMELON", sub: "Sweet & juicy" },
 };
 
 const rnd = (n: number) => {
@@ -135,7 +152,25 @@ function addInstances(parent: THREE.Object3D, model: Loaded, matrices: THREE.Mat
   }
 }
 
-async function buildCrate(item: Item, seed: number, label: { title: string; sub: string }, side: -1 | 1) {
+// Which product(s) each crate sells, and where along the crate each ticket stands (-0.5 to 0.5 of the crate length).
+const TICKETS: Record<string, { pid: string; x: number }[]> = {
+  tomato: [{ pid: "p1", x: 0 }],
+  banana: [{ pid: "p2", x: 0 }],
+  apple: [{ pid: "p3", x: 0 }],
+  carrot: [{ pid: "p4", x: 0 }],
+  cabbage: [{ pid: "p5", x: 0 }],
+  onion: [{ pid: "p6", x: 0 }],
+  redapple: [{ pid: "p7", x: 0 }],
+  watermelon: [{ pid: "p8", x: 0 }],
+  pineapple: [{ pid: "p9", x: 0 }],
+  lemon: [{ pid: "p10", x: 0 }],
+  orange: [{ pid: "p11", x: 0 }],
+  peppers: [{ pid: "p12", x: -0.2 }, { pid: "p13", x: 0.2 }],
+};
+// Extra height (metres) for crates whose pile sits high, so the ticket is not buried.
+const TICKET_LIFT: Record<string, number> = { cabbage: 0.12, pineapple: 0.08, watermelon: 0.2 };
+
+async function buildCrate(item: Item, seed: number, label: { title: string; sub: string }, side: -1 | 1, key: string) {
   const crate = await loadNormalized("fruit_crate_lite.glb", CRATE_LENGTH, "lie");
   const group = new THREE.Group();
 
@@ -217,6 +252,17 @@ async function buildCrate(item: Item, seed: number, label: { title: string; sub:
     }
     addInstances(inner, model, mats);
   }
+  // Price tickets: metal stick pushed into the fruit, ticket holder on top, facing the aisle.
+  for (const t of TICKETS[key] ?? []) {
+    const product = PRODUCTS.find((p) => p.id === t.pid);
+    if (!product) continue;
+    const baseY = floorY + 0.05;
+    const topY = rimY + 0.1 + (TICKET_LIFT[key] ?? 0);
+    const ticket = buildPriceTicket(product.name, product.priceCents, topY - baseY, side, t.pid);
+    ticket.position.set(t.x * crate.dims.x, baseY, -side * crate.dims.z * 0.43);
+    inner.add(ticket);
+  }
+
   return group;
 }
 
@@ -239,6 +285,7 @@ function buildWalls(scene: THREE.Scene) {
 // Which shop product each crate sells (peppers have no product yet).
 const PRODUCT_OF: Record<string, string> = {
   tomato: "p1", banana: "p2", apple: "p3", carrot: "p4", cabbage: "p5", onion: "p6",
+  redapple: "p7", watermelon: "p8", pineapple: "p9", lemon: "p10", orange: "p11",
 };
 
 export function buildProduceDisplays(scene: THREE.Scene, pickables?: THREE.Object3D[]) {
@@ -246,14 +293,15 @@ export function buildProduceDisplays(scene: THREE.Scene, pickables?: THREE.Objec
   buildBackWall(scene, WALL_X * 2, WALL_H, WALL_Z - WALL_LEN / 2 + 0.02); // tweak the z if it floats or hides
   SLOTS.forEach(async (slot, i) => {
     try {
-      const crate = await buildCrate(ITEMS[slot.item], 1000 + i * 97, LABELS[slot.item], slot.side);
+      const crate = await buildCrate(ITEMS[slot.item], 1000 + i * 97, LABELS[slot.item], slot.side, slot.item);
       crate.rotation.y = Math.PI / 2; // long side runs along the aisle
       crate.position.set(slot.side * X, 0, slot.z);
       scene.add(crate);
         const pid = PRODUCT_OF[slot.item];
-        if (pid && pickables) {
+        if (pickables) {
           crate.traverse((o) => {
-            if ((o as THREE.Mesh).isMesh) { o.userData.productId = pid; pickables.push(o); }
+            const tp = (o.userData.ticketPid as string | undefined) ?? pid;
+            if ((o as THREE.Mesh).isMesh && tp) { o.userData.productId = tp; pickables.push(o); }
           });
         }
     } catch (e) {

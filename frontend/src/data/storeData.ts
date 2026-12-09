@@ -22,12 +22,12 @@ export type Slot = {
 };
 
 export const PRODUCTS: Product[] = [
-  { id: "p1", name: "Tomatoes", priceCents: 2499, weight: "500 g", stock: 8, color: 0xd9381e },
-  { id: "p2", name: "Bananas", priceCents: 2299, weight: "1 kg", stock: 8, color: 0xf2c94c },
-  { id: "p3", name: "Green apples", priceCents: 3499, weight: "1 kg", stock: 8, color: 0x7cb342 },
-  { id: "p4", name: "Carrots", priceCents: 1999, weight: "1 kg", stock: 8, color: 0xf2994a },
-  { id: "p5", name: "Spinach bunch", priceCents: 1499, weight: "250 g", stock: 8, color: 0x2e7d32 },
-  { id: "p6", name: "Onions", priceCents: 2199, weight: "1 kg", stock: 8, color: 0xb08968 },
+  { id: "p1", name: "Tomatoes", priceCents: 349, weight: "loose", stock: 8, color: 0xd9381e },
+  { id: "p2", name: "Bananas", priceCents: 299, weight: "loose", stock: 8, color: 0xf2c94c },
+  { id: "p3", name: "Green apples", priceCents: 799, weight: "loose", stock: 8, color: 0x7cb342 },
+  { id: "p4", name: "Carrots", priceCents: 249, weight: "loose", stock: 8, color: 0xf2994a },
+  { id: "p5", name: "Cabbage", priceCents: 2999, weight: "loose", stock: 8, color: 0x2e7d32 },
+  { id: "p6", name: "Onions", priceCents: 349, weight: "loose", stock: 8, color: 0xb08968 },
   { id: "m1", name: "Chicken pieces", priceCents: 7999, weight: "1 kg", stock: 8, color: 0xf6c7a8 },
   { id: "m2", name: "Boerewors", priceCents: 5999, weight: "500 g", stock: 8, color: 0x8e3b2f },
   { id: "m3", name: "Oxtail", priceCents: 18999, weight: "1 kg", stock: 8, color: 0x5d1f1a },
@@ -58,6 +58,13 @@ export const PRODUCTS: Product[] = [
   { id: "g4", name: "Cooking oil", priceCents: 6999, weight: "2 L", stock: 8, color: 0xc0ca33 },
   { id: "g5", name: "Sugar", priceCents: 5499, weight: "2.5 kg", stock: 8, color: 0x90a4ae },
   { id: "g6", name: "Baked beans", priceCents: 1599, weight: "410 g", stock: 8, color: 0x1565c0 },
+  { id: "p7", name: "Red apples", priceCents: 899, weight: "loose", stock: 8, color: 0xc62828 },
+  { id: "p8", name: "Watermelon", priceCents: 6499, weight: "loose", stock: 8, color: 0x388e3c },
+  { id: "p9", name: "Pineapple", priceCents: 3299, weight: "loose", stock: 8, color: 0xf9a825 },
+  { id: "p10", name: "Lemons", priceCents: 499, weight: "loose", stock: 8, color: 0xfdd835 },
+  { id: "p11", name: "Oranges", priceCents: 599, weight: "loose", stock: 8, color: 0xfb8c00 },
+  { id: "p12", name: "Green pepper", priceCents: 899, weight: "loose", stock: 8, color: 0x388e3c },
+  { id: "p13", name: "Red pepper", priceCents: 1099, weight: "loose", stock: 8, color: 0xd32f2f },
 ];
 
 // SECTION LAYOUT: every product owns one fixed section of shelf.

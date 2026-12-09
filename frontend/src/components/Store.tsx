@@ -221,57 +221,6 @@ export default function Store() {
       scene.add(led);
     }
 
-    // Price boards correspond to the six existing produce products.
-    const produceCardGroups = [
-      { side: -1 as const, ids: ["p1", "p2", "p3"] },
-      { side: 1 as const, ids: ["p4", "p5", "p6"] },
-    ];
-    const produceCardZ = [-0.25, -5.25, -10.25];
-
-    for (const group of produceCardGroups) {
-      group.ids.forEach((id, index) => {
-        const product = PRODUCTS.find((p) => p.id === id);
-        if (!product) return;
-
-        const canvas = document.createElement("canvas");
-        canvas.width = 512;
-        canvas.height = 192;
-        const g = canvas.getContext("2d")!;
-        g.fillStyle = "#fff9e9";
-        g.fillRect(0, 0, 512, 192);
-        g.strokeStyle = "#315d3c";
-        g.lineWidth = 12;
-        g.strokeRect(6, 6, 500, 180);
-        g.textAlign = "center";
-        g.fillStyle = "#344b35";
-        g.font = "bold 42px sans-serif";
-        g.fillText(product.name.toUpperCase(), 256, 55);
-        g.font = "28px sans-serif";
-        g.fillText(product.weight, 256, 96);
-        g.fillStyle = "#1b5e20";
-        g.font = "bold 54px sans-serif";
-        g.fillText(`R ${(product.priceCents / 100).toFixed(2)}`, 256, 158);
-
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        const card = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.82, 0.31),
-          new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
-        );
-        card.position.set(group.side * 1.55, 1.24, produceCardZ[index]);
-        card.rotation.y = -group.side * Math.PI / 2;
-        scene.add(card);
-
-        // Small timber foot supporting the price card.
-        const holder = new THREE.Mesh(
-          new THREE.BoxGeometry(0.09, 0.12, 0.12),
-          new THREE.MeshLambertMaterial({ color: 0x795438 })
-        );
-        holder.position.set(group.side * 1.55, 1.06, produceCardZ[index]);
-        scene.add(holder);
-      });
-    }
-
     buildProduceAisle(scene, PRODUCTS);
     buildProduceDisplays(scene, selectable);
 
