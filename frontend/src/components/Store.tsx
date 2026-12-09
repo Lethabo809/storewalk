@@ -13,6 +13,7 @@ import { buildProduceAisle } from "./produceAisle";
 import { buildProduceDisplays } from "./produceDisplays";
 import { makeFasciaTexture } from "./produceDecor";
 import { modelGeometry, modelMaterial } from "./productModels";
+import ModelViewer, { MODEL_FILES } from "./ModelViewer";
 
 const PHOTOS: Record<string, HTMLImageElement> = {};
 const LAST_CENTS: Record<string, number> = {};
@@ -90,6 +91,7 @@ export default function Store() {
   });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [view3d, setView3d] = useState<string | null>(null);
   const [stock, setStock] = useState<Record<string, number>>(() =>
     Object.fromEntries(PRODUCTS.map((p) => [p.id, p.stock]))
   );
@@ -1010,6 +1012,13 @@ export default function Store() {
                 Return one
               </button>
             )}
+            {MODEL_FILES[selected.id] && (
+              <button onClick={() => setView3d(selected.id)}
+                style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #1b5e20",
+                  background: "#fff", color: "#1b5e20", fontSize: 16 }}>
+                View in 3D
+              </button>
+            )}
             <button onClick={() => setSelectedId(null)}
               style={{ padding: "10px 16px", borderRadius: 8, border: "none",
                 background: "#eee", color: "#333", fontSize: 16 }}>
@@ -1017,6 +1026,16 @@ export default function Store() {
             </button>
           </div>
         </div>
+      )}
+
+      {view3d && MODEL_FILES[view3d] && (
+        <ModelViewer
+          key={view3d}
+          file={MODEL_FILES[view3d]}
+          title={PRODUCTS.find((p) => p.id === view3d)?.name ?? ""}
+          price={money(priceOf(PRODUCTS.find((p) => p.id === view3d) ?? PRODUCTS[0]))}
+          onClose={() => setView3d(null)}
+        />
       )}
 
       {showTrolley && (
