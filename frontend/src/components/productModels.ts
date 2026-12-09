@@ -169,6 +169,7 @@ const cache = new Map<string, THREE.BufferGeometry | null>();
 
 // Returns the merged 3D model for a product, or null (keep the box) if there is none.
 export function modelGeometry(id: string): THREE.BufferGeometry | null {
+  if (/^p[1-6]$/.test(id)) return null; // fake produce models removed
   if (cache.has(id)) return cache.get(id)!;
   let out: THREE.BufferGeometry | null = null;
   const build = MODELS[id];

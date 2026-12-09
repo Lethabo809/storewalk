@@ -1,154 +1,263 @@
-// Procedural produce displays: one heaped wooden bin per fruit/veg, built in code.
+// Produce aisle with REAL models: one fruit_crate.glb per item, filled with the real
+// fruit/veg models (instanced, so it stays fast), plus the two market wallpapers.
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { buildBackWall, makeCrateLabelTexture, makeCrateSlatTexture } from "./produceDecor";
 
-export type Kind = "tomato" | "apple" | "orange" | "banana" | "carrot" | "potato" | "pepper" | "greens" | "onion";
-type G = THREE.BufferGeometry;
+export type Kind =
+  | "tomato" | "apple" | "orange" | "banana" | "carrot"
+  | "potato" | "pepper" | "greens" | "onion";
 
-const L = 2.0; // bin length (along the aisle)
-const D = 1.1; // bin depth (front faces the aisle)
-const BASE_H = 0.55; // height of the wooden base
+// ---------- tweak these if something looks off ----------
+const X = 2.25; // how far each side's crates sit from the aisle centre
+const CRATE_LENGTH = 1.5; // crate's long side (runs along the aisle)
+const PLINTH_H = 0.5; // wooden stand the crate sits on, so shoppers can see in
+const WALL_X = 2.95; // wallpaper distance from the aisle centre
+const WALL_LEN = 14.7;
+const WALL_H = 2.24;
+const WALL_Z = -6.25;
+const WALL_LEFT = "/textures/produce_wall_left.png";
+const WALL_RIGHT = "/textures/produce_wall_right.png";
+// ---------------------------------------------------------
+
+type Orient = "none" | "lie"; // "lie" = make the longest side run along X
+type Fruit = {
+  file: string;
+  size: number; // longest side of ONE piece, metres
+  orient?: Orient;
+  stepX: number; // spacing along the crate length
+  stepZ: number; // spacing across the crate
+  stepY: number; // height of each layer
+  yawJitter: number; // how much each piece is turned (radians)
+  part?: [number, number]; // share of the crate length, 0..1 (for mixed crates)
+};
+type Item = { fruits: Fruit[] };
+
+const ITEMS: Record<string, Item> = {
+  tomato: { fruits: [{ file: "tomato_lite.glb", size: 0.1, stepX: 0.1, stepZ: 0.1, stepY: 0.085, yawJitter: 6.28 }] },
+  banana: { fruits: [{ file: "banana_lite.glb", size: 0.22, orient: "lie", stepX: 0.23, stepZ: 0.075, stepY: 0.05, yawJitter: 0.25 }] },
+  apple: { fruits: [{ file: "apple_lite.glb", size: 0.09, stepX: 0.095, stepZ: 0.095, stepY: 0.08, yawJitter: 6.28 }] },
+  carrot: { fruits: [{ file: "carrot_lite.glb", size: 0.26, orient: "lie", stepX: 0.27, stepZ: 0.05, stepY: 0.045, yawJitter: 0.2 }] },
+  cabbage: { fruits: [{ file: "cabbage_lite.glb", size: 0.24, stepX: 0.25, stepZ: 0.25, stepY: 0.2, yawJitter: 6.28 }] },
+  onion: { fruits: [{ file: "onion_lite.glb", size: 0.09, stepX: 0.095, stepZ: 0.095, stepY: 0.08, yawJitter: 6.28 }] },
+  peppers: {
+    fruits: [
+      { file: "green_pepper_lite.glb", size: 0.11, stepX: 0.115, stepZ: 0.115, stepY: 0.1, yawJitter: 6.28, part: [0, 0.5] },
+      { file: "red_pepper_lite.glb", size: 0.11, stepX: 0.115, stepZ: 0.115, stepY: 0.1, yawJitter: 6.28, part: [0.5, 1] },
+    ],
+  },
+};
+
+// Crate positions along the aisle (same spots as the old bins / price cards).
+const SLOTS: { side: -1 | 1; z: number; item: string }[] = [
+  { side: -1, z: -0.25, item: "tomato" },
+  { side: -1, z: -5.25, item: "banana" },
+  { side: -1, z: -10.25, item: "apple" },
+  { side: 1, z: -0.25, item: "carrot" },
+  { side: 1, z: -5.25, item: "cabbage" },
+  { side: 1, z: -7.75, item: "peppers" },
+  { side: 1, z: -10.25, item: "onion" },
+];
+
+const LABELS: Record<string, { title: string; sub: string }> = {
+  tomato: { title: "TOMATOES", sub: "Vine ripened" },
+  banana: { title: "BANANAS", sub: "Sweet & ripe" },
+  apple: { title: "GREEN APPLES", sub: "Crisp & tart" },
+  carrot: { title: "CARROTS", sub: "Crunchy, loose packed" },
+  cabbage: { title: "CABBAGE", sub: "Fresh green heads" },
+  onion: { title: "ONIONS", sub: "Brown, for everyday cooking" },
+  peppers: { title: "PEPPERS", sub: "Green & red" },
+};
 
 const rnd = (n: number) => {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 };
-const shade = (hex: number, amount: number, seed: number) =>
-  new THREE.Color(hex).multiplyScalar(1 + (rnd(seed) - 0.5) * amount);
 
-const SPHERE = new THREE.SphereGeometry(1, 8, 6);
-const BOX = new THREE.BoxGeometry(1, 1, 1);
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 6);
-const CONE = new THREE.ConeGeometry(1, 1, 7);
-const BANANA = (() => {
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 6; i++) {
-    const t = i / 6;
-    pts.push(new THREE.Vector3(-0.18 + 0.36 * t, 0.055 * (2 * t - 1) * (2 * t - 1), 0));
-  }
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 8, 0.026, 5, false);
-})();
+type Part = { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] };
+type Loaded = { parts: Part[]; dims: THREE.Vector3 };
 
-function part(geo: G, color: THREE.Color | number, pos: [number, number, number],
-  scale: [number, number, number] = [1, 1, 1], rot: [number, number, number] = [0, 0, 0]) {
-  const m = new THREE.Matrix4().compose(
-    new THREE.Vector3(...pos),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot, "YXZ")),
-    new THREE.Vector3(...scale)
-  );
-  const g = geo.clone();
-  g.applyMatrix4(m);
-  const c = color instanceof THREE.Color ? color : new THREE.Color(color);
-  const n = g.attributes.position.count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
-  g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
-  return g;
+const loader = new GLTFLoader();
+const cache = new Map<string, Promise<Loaded>>();
+
+// Load a .glb, scale it so its longest side = `size`, centre it on x/z and sit it on y = 0.
+function loadNormalized(file: string, size: number, orient: Orient = "none"): Promise<Loaded> {
+  const key = `${file}|${size}|${orient}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+
+  const p = loader.loadAsync(`/models/${file}`).then((gltf) => {
+    const wrap = new THREE.Group();
+    wrap.add(gltf.scene);
+
+    if (orient === "lie") {
+      // Bring the longest side round to the X axis.
+      wrap.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
+      if (b.y >= b.x && b.y >= b.z) wrap.rotation.z = Math.PI / 2;
+      else if (b.z >= b.x && b.z >= b.y) wrap.rotation.y = Math.PI / 2;
+    }
+    wrap.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(wrap);
+    const dim = box.getSize(new THREE.Vector3());
+    const ctr = box.getCenter(new THREE.Vector3());
+    const s = size / Math.max(dim.x, dim.y, dim.z);
+
+    const N = new THREE.Matrix4()
+      .makeScale(s, s, s)
+      .multiply(new THREE.Matrix4().makeTranslation(-ctr.x, -box.min.y, -ctr.z));
+
+    const parts: Part[] = [];
+    gltf.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const g = m.geometry.clone();
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(N, m.matrixWorld));
+      parts.push({ geometry: g, material: m.material });
+    });
+    return { parts, dims: dim.multiplyScalar(s) };
+  });
+
+  cache.set(key, p);
+  return p;
 }
 
-type Spec = { r: number; spacing: number; peak: number; make: (x: number, y: number, z: number, s: number) => G[] };
-const size = (r: number, s: number) => r * (0.92 + rnd(s) * 0.16);
+function addInstances(parent: THREE.Object3D, model: Loaded, matrices: THREE.Matrix4[]) {
+  if (!matrices.length) return;
+  for (const part of model.parts) {
+    const im = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
+    matrices.forEach((m, i) => im.setMatrixAt(i, m));
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = false;
+    im.receiveShadow = true;
+    parent.add(im);
+  }
+}
 
-const SPECS: Record<Kind, Spec> = {
-  tomato: { r: 0.05, spacing: 0.105, peak: 0.2, make: (x, y, z, s) => {
-    const k = size(0.05, s);
-    return [
-      part(SPHERE, shade(0xd32f2f, 0.25, s), [x, y, z], [k, k * 0.88, k]),
-      part(SPHERE, 0x3d7a33, [x, y + k * 0.8, z], [k * 0.4, k * 0.12, k * 0.4]),
-    ];
-  } },
-  apple: { r: 0.05, spacing: 0.105, peak: 0.2, make: (x, y, z, s) => {
-    const k = size(0.05, s);
-    const c = rnd(s + 7) > 0.25 ? 0xc62828 : 0x8bc34a;
-    return [part(SPHERE, shade(c, 0.2, s), [x, y, z], [k, k * 0.92, k])];
-  } },
-  orange: { r: 0.058, spacing: 0.12, peak: 0.2, make: (x, y, z, s) => {
-    const k = size(0.058, s);
-    return [part(SPHERE, shade(0xf57c00, 0.18, s), [x, y, z], [k, k * 0.95, k])];
-  } },
-  potato: { r: 0.05, spacing: 0.11, peak: 0.18, make: (x, y, z, s) => {
-    const k = size(0.05, s);
-    return [part(SPHERE, shade(0xb89368, 0.3, s), [x, y, z], [k * 1.3, k * 0.85, k], [0, rnd(s + 3) * Math.PI, 0])];
-  } },
-  pepper: { r: 0.05, spacing: 0.11, peak: 0.2, make: (x, y, z, s) => {
-    const k = size(0.05, s);
-    const c = [0xd32f2f, 0xfbc02d, 0x43a047][Math.floor(rnd(s + 5) * 3)];
-    return [
-      part(SPHERE, shade(c, 0.15, s), [x, y, z], [k * 0.9, k * 1.1, k * 0.9]),
-      part(CYL, 0x2e7d32, [x, y + k * 1.05, z], [k * 0.12, k * 0.25, k * 0.12]),
-    ];
-  } },
-  banana: { r: 0.03, spacing: 0.13, peak: 0.14, make: (x, y, z, s) =>
-    [part(BANANA, shade(0xf2c94c, 0.15, s), [x, y, z], [1, 1, 1], [(rnd(s + 2) - 0.5) * 0.3, rnd(s) * Math.PI * 2, 0])] },
-  carrot: { r: 0.026, spacing: 0.075, peak: 0.12, make: (x, y, z, s) => {
-    const yaw = rnd(s) * Math.PI * 2;
-    return [
-      part(CONE, shade(0xf2994a, 0.2, s), [x, y, z], [0.026, 0.24, 0.026], [-Math.PI / 2, yaw, 0]),
-      part(CYL, 0x2e7d32, [x + Math.sin(yaw) * 0.13, y, z + Math.cos(yaw) * 0.13], [0.012, 0.05, 0.012], [Math.PI / 2, yaw, 0]),
-    ];
-  } },
-  onion: { r: 0.05, spacing: 0.105, peak: 0.2, make: (x, y, z, s) => {
-    const k = size(0.05, s);
-    return [
-      part(SPHERE, shade(0xc8964e, 0.25, s), [x, y, z], [k, k * 0.9, k]),
-      part(CONE, 0xe6d3a3, [x, y + k * 0.95, z], [k * 0.18, k * 0.35, k * 0.18]),
-    ];
-  } },
-  greens: { r: 0.09, spacing: 0.17, peak: 0.12, make: (x, y, z, s) => {
-    const k = size(0.09, s);
-    return [
-      part(SPHERE, shade(0x4caf50, 0.3, s), [x, y, z], [k, k * 0.85, k]),
-      part(SPHERE, shade(0x9ccc65, 0.2, s + 9), [x, y + k * 0.3, z], [k * 0.6, k * 0.5, k * 0.6]),
-    ];
-  } },
+async function buildCrate(item: Item, seed: number, label: { title: string; sub: string }, side: -1 | 1) {
+  const crate = await loadNormalized("fruit_crate_lite.glb", CRATE_LENGTH, "lie");
+  const group = new THREE.Group();
+
+  // Wooden stand under the crate.
+  const stand = new THREE.Mesh(
+    new THREE.BoxGeometry(crate.dims.x * 0.96, PLINTH_H, crate.dims.z * 0.96),
+    new THREE.MeshStandardMaterial({ color: 0x5a3d26, roughness: 0.8 })
+  );
+  stand.position.y = PLINTH_H / 2;
+  stand.castShadow = true;
+  stand.receiveShadow = true;
+  group.add(stand);
+
+    // Painted label on the stand face that looks into the aisle.
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(crate.dims.x * 0.9, PLINTH_H * 0.82),
+      new THREE.MeshStandardMaterial({ map: makeCrateLabelTexture(label.title, label.sub), roughness: 0.8 })
+    );
+    plate.position.set(0, PLINTH_H / 2, -side * (crate.dims.z * 0.48 + 0.003));
+    plate.rotation.y = side === 1 ? Math.PI : 0;
+    group.add(plate);
+
+    // Stencilled paint on the crate slats themselves.
+    const slat = new THREE.Mesh(
+      new THREE.PlaneGeometry(crate.dims.x * 0.62, crate.dims.y * 0.5),
+      new THREE.MeshStandardMaterial({
+        map: makeCrateSlatTexture(label.title, label.sub),
+        transparent: true, roughness: 0.85, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      })
+    );
+    slat.position.set(0, PLINTH_H + crate.dims.y * 0.42, -side * (crate.dims.z * 0.5 + 0.012));
+    slat.rotation.y = side === 1 ? Math.PI : 0;
+    group.add(slat);
+
+  const inner = new THREE.Group();
+  inner.position.y = PLINTH_H;
+  group.add(inner);
+
+  addInstances(inner, crate, [new THREE.Matrix4()]);
+
+  // Usable space inside the crate (leave room for the walls).
+  const innerX = crate.dims.x * 0.8;
+  const innerZ = crate.dims.z * 0.8;
+  const floorY = crate.dims.y * 0.1;
+  const rimY = crate.dims.y * 0.9;
+
+  let s = seed;
+  for (const f of item.fruits) {
+    const model = await loadNormalized(f.file, f.size, f.orient ?? "none");
+    const [a, b] = f.part ?? [0, 1];
+    const x0 = -innerX / 2 + innerX * a;
+    const x1 = -innerX / 2 + innerX * b;
+    const mats: THREE.Matrix4[] = [];
+    const layers = Math.max(1, Math.ceil((rimY - floorY) / f.stepY)) + 1; // +1 = heap above the rim
+
+    for (let l = Math.max(0, layers - 3); l < layers; l++) {
+      const heap = l === layers - 1 ? 0.6 : 1; // top layer is a smaller heap
+      const y = floorY + l * f.stepY;
+      const w = (x1 - x0) * heap;
+      const d = innerZ * heap;
+      const cx = (x0 + x1) / 2;
+      const nx = Math.max(1, Math.floor(w / f.stepX));
+      const nz = Math.max(1, Math.floor(d / f.stepZ));
+      for (let i = 0; i < nx; i++) {
+        for (let k = 0; k < nz; k++) {
+          s++;
+          const px = cx - w / 2 + (i + 0.5) * (w / nx) + (rnd(s) - 0.5) * f.stepX * 0.3;
+          const pz = -d / 2 + (k + 0.5) * (d / nz) + (rnd(s + 77) - 0.5) * f.stepZ * 0.3;
+          const yaw = (rnd(s + 13) - 0.5) * f.yawJitter;
+          const m = new THREE.Matrix4().compose(
+            new THREE.Vector3(px, y + (rnd(s + 5) - 0.5) * 0.01, pz),
+            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+            new THREE.Vector3(1, 1, 1)
+          );
+          mats.push(m);
+        }
+      }
+    }
+    addInstances(inner, model, mats);
+  }
+  return group;
+}
+
+function buildWalls(scene: THREE.Scene) {
+  const tl = new THREE.TextureLoader();
+  for (const side of [-1, 1] as const) {
+    const tex = tl.load(side === -1 ? WALL_LEFT : WALL_RIGHT);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const wall = new THREE.Mesh(
+      new THREE.PlaneGeometry(WALL_LEN, WALL_H),
+      new THREE.MeshBasicMaterial({ map: tex })
+    );
+    wall.position.set(side * WALL_X, WALL_H / 2, WALL_Z);
+    wall.rotation.y = -side * Math.PI / 2; // face into the aisle
+    scene.add(wall);
+  }
+}
+
+// Which shop product each crate sells (peppers have no product yet).
+const PRODUCT_OF: Record<string, string> = {
+  tomato: "p1", banana: "p2", apple: "p3", carrot: "p4", cabbage: "p5", onion: "p6",
 };
 
-function buildDisplay(kind: Kind, seed: number) {
-  const sp = SPECS[kind];
-  const wood = 0x7a5233;
-  const parts: G[] = [
-    part(BOX, 0x4a3220, [0, BASE_H / 2, 0], [L, BASE_H, D]),
-    part(BOX, 0x1b5e20, [0, 0.07, D / 2 + 0.005], [L - 0.02, 0.14, 0.02]),
-    part(BOX, wood, [0, BASE_H + 0.04, D / 2 - 0.03], [L, 0.08, 0.06]),
-    part(BOX, wood, [0, BASE_H + 0.12, -D / 2 + 0.03], [L, 0.24, 0.06]),
-    part(BOX, wood, [L / 2 - 0.03, BASE_H + 0.06, 0], [0.06, 0.12, D]),
-    part(BOX, wood, [-L / 2 + 0.03, BASE_H + 0.06, 0], [0.06, 0.12, D]),
-  ];
-  const hx = L / 2 - 0.1, hz = D / 2 - 0.1;
-  let s = seed;
-  for (let x = -hx + sp.spacing / 2; x <= hx; x += sp.spacing) {
-    for (let z = -hz + sp.spacing / 2; z <= hz; z += sp.spacing) {
-      s++;
-      const px = x + (rnd(s) - 0.5) * sp.spacing * 0.5;
-      const pz = z + (rnd(s + 500) - 0.5) * sp.spacing * 0.5;
-      const nx = px / hx, nz = pz / hz;
-      const dome = Math.max(0, 1 - (nx * nx * 0.55 + nz * nz * 0.9));
-      parts.push(...sp.make(px, BASE_H + sp.r + sp.peak * dome, pz, s));
+export function buildProduceDisplays(scene: THREE.Scene, pickables?: THREE.Object3D[]) {
+  buildWalls(scene);
+  buildBackWall(scene, WALL_X * 2, WALL_H, WALL_Z - WALL_LEN / 2 + 0.02); // tweak the z if it floats or hides
+  SLOTS.forEach(async (slot, i) => {
+    try {
+      const crate = await buildCrate(ITEMS[slot.item], 1000 + i * 97, LABELS[slot.item], slot.side);
+      crate.rotation.y = Math.PI / 2; // long side runs along the aisle
+      crate.position.set(slot.side * X, 0, slot.z);
+      scene.add(crate);
+        const pid = PRODUCT_OF[slot.item];
+        if (pid && pickables) {
+          crate.traverse((o) => {
+            if ((o as THREE.Mesh).isMesh) { o.userData.productId = pid; pickables.push(o); }
+          });
+        }
+    } catch (e) {
+      console.error("produce crate failed:", slot.item, e);
     }
-  }
-  return mergeGeometries(parts)!;
-}
-
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
-
-export function buildProduceDisplays(
-  scene: THREE.Scene,
-  layout: { left: Kind[]; right: Kind[] } = {
-    left: ["tomato", "banana", "apple"],
-    right: ["carrot", "greens", "onion"],
-  },
-  zs: number[] = [-0.25, -5.25, -10.25],
-  x = 2.25
-) {
-  for (const side of [-1, 1]) {
-    const kinds = side === -1 ? layout.left : layout.right;
-    kinds.forEach((kind, bay) => {
-      const mesh = new THREE.Mesh(buildDisplay(kind, (side + 2) * 1000 + bay * 97), material);
-      mesh.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
-      mesh.position.set(side * x, 0, zs[bay]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      scene.add(mesh);
-    });
-  }
+  });
 }

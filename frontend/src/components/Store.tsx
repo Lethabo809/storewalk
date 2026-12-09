@@ -11,6 +11,7 @@ import { INFO } from "@/data/productInfo";
 import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
 import { buildProduceDisplays } from "./produceDisplays";
+import { makeFasciaTexture } from "./produceDecor";
 import { modelGeometry, modelMaterial } from "./productModels";
 
 const PHOTOS: Record<string, HTMLImageElement> = {};
@@ -189,20 +190,7 @@ export default function Store() {
     const selectable: THREE.Object3D[] = [];
     // SHOPWALK_PRODUCE_FASCIA
     // Full-length green produce branding, facing shoppers on both sides.
-    const fasciaCanvas = document.createElement("canvas");
-    fasciaCanvas.width = 2048;
-    fasciaCanvas.height = 128;
-    const fasciaCtx = fasciaCanvas.getContext("2d")!;
-    fasciaCtx.fillStyle = "#245c35";
-    fasciaCtx.fillRect(0, 0, 2048, 128);
-    fasciaCtx.fillStyle = "#f5f0d9";
-    fasciaCtx.font = "bold 76px sans-serif";
-    fasciaCtx.textAlign = "center";
-    fasciaCtx.textBaseline = "middle";
-    fasciaCtx.fillText("FRESH PRODUCE   •   FRUIT & VEGETABLES", 1024, 64);
-
-    const fasciaTexture = new THREE.CanvasTexture(fasciaCanvas);
-    fasciaTexture.colorSpace = THREE.SRGBColorSpace;
+    const fasciaTexture = makeFasciaTexture();
 
     for (const side of [-1, 1] as const) {
       const fascia = new THREE.Mesh(
@@ -285,7 +273,7 @@ export default function Store() {
     }
 
     buildProduceAisle(scene, PRODUCTS);
-    buildProduceDisplays(scene);
+    buildProduceDisplays(scene, selectable);
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
@@ -439,6 +427,7 @@ export default function Store() {
     }
     for (const slot of SLOTS) {
       const product = byId.get(slot.productId);
+      if (product && /^p[1-6]$/.test(product.id)) continue; // real crates only
       if (!product) continue;
       const item = new THREE.Mesh(
         modelGeometry(product.id) ?? productGeometry(product.id),
@@ -518,6 +507,7 @@ export default function Store() {
 
     const flies: { mesh: THREE.Mesh; from: THREE.Vector3; to: THREE.Vector3; t: number }[] = [];
     flyRef.current = (from, to, color, id) => {
+      if (id && /^p[1-6]$/.test(id)) return; // no fake box for real produce
       const model = id ? modelGeometry(id) : null;
       const mesh = model
         ? new THREE.Mesh(model, modelMaterial)
@@ -731,6 +721,7 @@ export default function Store() {
     trayItemsRef.current = [];
     const list: string[] = [];
     for (const p of PRODUCTS) {
+      if (/^p[1-6]$/.test(p.id)) continue; // no fake items in the tray
       for (let i = 0; i < (trolley[p.id] ?? 0); i++) list.push(p.id);
     }
     list.slice(0, 15).forEach((pid, i) => {
