@@ -22,7 +22,7 @@ const SECTIONS = [
 const loader = new GLTFLoader();
 const ticketMats = new Map<string, THREE.MeshBasicMaterial>();
 
-function fit(src: THREE.Object3D, size: number, maxH: number, turn: number) {
+export function fit(src: THREE.Object3D, size: number, maxH: number, turn: number) {
   const g = src.clone(true);
   let b = new THREE.Box3().setFromObject(g);
   let s = b.getSize(new THREE.Vector3());
@@ -41,7 +41,7 @@ function fit(src: THREE.Object3D, size: number, maxH: number, turn: number) {
   return { obj: holder, w: b.max.z - b.min.z, d: b.max.x - b.min.x };
 }
 
-function tag(o: THREE.Object3D, pid: string, selectable: THREE.Object3D[]) {
+export function tag(o: THREE.Object3D, pid: string, selectable: THREE.Object3D[]) {
   o.traverse((c) => {
     if ((c as THREE.Mesh).isMesh) {
       c.userData.productId = pid;
@@ -50,7 +50,7 @@ function tag(o: THREE.Object3D, pid: string, selectable: THREE.Object3D[]) {
   });
 }
 
-function ticket(pid: string) {
+export function ticket(pid: string) {
   const p = PRODUCTS.find((q) => q.id === pid);
   if (!p) return null;
   let m = ticketMats.get(pid);
