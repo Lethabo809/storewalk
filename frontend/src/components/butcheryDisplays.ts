@@ -6,10 +6,11 @@ import { PRODUCTS } from "@/data/storeData";
 const DIR = "/models/butchery/";
 const BACK_WALL_Z = -14.9;
 const FRIDGE_H = 2.5;       // fridge height in metres
-const DEPTH_STRETCH = 1.4;  // how much deeper than the real model
+const DEPTH_STRETCH = 1.0;  // how much deeper than the real model
 const FRONT_Z = -11.1;      // first guess for the fronts; moved to the bakery tile edge once it is known
 const MAX_STRETCH = 4;      // how far a fridge may be widened beyond its real shape
 const SIDE_GAP = 0.15;      // space at each end of the butchery
+const BACK_SHIFT = 0.4;  // how far the fridges sit back from the tile edge
 const FRIDGE_TURN = 0;      // change to Math.PI if the fridges face the wall
 const TICKET_Z = 0.3;       // how far forward tickets sit, as a share of fridge depth from its middle
 // shelf heights as a share of fridge height, top shelf first, bottom well last (used if the scan fails)
@@ -167,7 +168,7 @@ export async function buildButcheryDisplays(scene: THREE.Scene, x0: number, x1: 
   scene.add(mine);
   stamp("butchery items placed");
   onTileFront((z) => {
-    mine.position.z = z - 0.05 - FRONT_Z;
+    mine.position.z = z - 0.05 - FRONT_Z - BACK_SHIFT;
     stamp("fridges moved to tile edge z " + z.toFixed(2));
   });
 }

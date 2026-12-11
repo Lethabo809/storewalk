@@ -14,6 +14,9 @@ import { buildBeverageWall } from "./beverageWall";
 import { buildIceCreamWall } from "./iceCreamWall";
 import { buildButchery } from "./butchery";
 import { buildAisleSign } from "./aisleSign";
+import { buildAisles, aisleOpen, walkCentre } from "./aisles";
+import { buildCereal } from "./cereal";
+import { buildPantry } from "./pantry";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
@@ -251,11 +254,15 @@ export default function Store() {
     buildIceCreamWall(scene);
     buildButchery(scene, selectable);
     buildAisleSign(scene);
+    buildAisles(scene);
+    buildCereal(scene, selectable);
+    buildPantry(scene, selectable);
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
     const AISLE_SIGNS: [string, string, string[], string[], number][] = [
       ["1", "FRUIT & VEG", ["FRUIT", "VEGETABLES", "SALADS"], ["HERBS", "POTATOES", "ONIONS"], 0],
+      ["2", "BREAKFAST & PANTRY", ["CEREALS", "MILK", "CANNED BEANS"], ["PASTA", "SAUCES", "TINNED FISH"], 4.885],
       ["6", "BEVERAGES", ["COLA", "ENERGY DRINKS", "JUICE"], ["SODA", "MONSTER", "RED BULL"], 30],
     ];
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.4, metalness: 0.8 });
@@ -374,6 +381,11 @@ export default function Store() {
       }
       sign.position.set(x, SIGN_Y, 2.2);
       scene.add(sign);
+      if (num === "2") {
+        const rear = sign.clone();
+        rear.position.z = -7.25; // back entrance of the aisle
+        scene.add(rear);
+      }
     }
 
 
@@ -498,14 +510,14 @@ export default function Store() {
     let path: { x: number; z: number }[] = [];
     walkRef.current = (target, endZ = 0) => {
       const { x, z } = camera.position;
-      const from = z >= 2.5 ? x : Math.round(x / 6) * 6;
+      const from = z >= 2.5 ? x : walkCentre(x);
       path = [{ x: from, z }, { x: from, z: 4 }, { x: target, z: 4 }, { x: target, z: endZ }];
     };
     // Open floor: the front and back passages, and inside each aisle
     const walkable = (x: number, z: number) => insideWalkable(x, z) || outside.walkable(x, z);
     const insideWalkable = (x: number, z: number) =>
       x >= -1.4 && x <= 31.4 && z >= -14.5 && z <= 6 &&
-      (z >= 2.5 || z <= -13 || (x <= 2.4 && z <= PRODUCE_END_Z) || Math.abs(x - Math.round(x / 6) * 6) <= 1.4 || (x >= 2.4 && x <= 27.6));
+      (z >= 2.5 || z <= -13 || (x <= 2.4 && z <= PRODUCE_END_Z) || Math.abs(x) <= 1.4 || Math.abs(x - 30) <= 1.4 || (x >= 2.4 && x <= 27.6 && aisleOpen(x, z)));
     let down: { x: number; y: number; t: number; moved: number } | null = null;
     const el = renderer.domElement;
     el.style.touchAction = "none";
@@ -872,7 +884,7 @@ export default function Store() {
         display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span>
           StoreWalk
-          {([["Produce", 0, 0], ["Butchery", 10, -7], ["Bakery", 22, -7], ["Beverages", 30, 0]] as const).map(([label, x, z]) => (
+          {([["Produce", 0, 0], ["Pantry", 4.885, 0], ["Butchery", 8.85, -9.3], ["Bakery", 22, -9.3], ["Beverages", 30, 0]] as const).map(([label, x, z]) => (
             <button key={label} onClick={() => walkRef.current(x, z)}
               style={{ marginLeft: 8, padding: "4px 10px", borderRadius: 8, fontSize: 13,
                 border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20" }}>

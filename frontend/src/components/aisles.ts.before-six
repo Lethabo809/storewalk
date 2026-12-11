@@ -1,0 +1,74 @@
+import * as THREE from "three";
+import { PRODUCE_END_Z, stamp } from "./layout";
+
+// White walls between the new aisles (x positions). Each aisle sits between two neighbouring walls.
+export const AISLE_WALLS = [2.85, 6.85, 10.85, 14.85];
+export const AISLE_FRONT_Z = 1.25; // front of the aisles, level with the produce aisle
+const WALL_T = 0.1, WALL_H = 2.4;
+const CUP_D = 0.6;                 // cupboard depth
+const CUP_H = 2.0;                 // cupboard height
+const BAY = 1.2;                   // width of one cupboard bay along the aisle
+const SHELF_YS = [0.12, 0.5, 0.88, 1.26, 1.64]; // shelf heights, bottom to top
+const PAD = 0.3;                   // how close shoppers can walk to a cupboard or wall
+
+export function aisleCentres() {
+  const c: number[] = [];
+  for (let i = 0; i < AISLE_WALLS.length - 1; i++) c.push((AISLE_WALLS[i] + AISLE_WALLS[i + 1]) / 2);
+  return c;
+}
+
+// false when (x, z) is inside a wall or cupboard of the new aisles
+export function aisleOpen(x: number, z: number) {
+  if (z > AISLE_FRONT_Z + PAD || z < PRODUCE_END_Z - PAD) return true;
+  for (let i = 0; i < AISLE_WALLS.length; i++) {
+    const w = AISLE_WALLS[i];
+    const left = i > 0 ? CUP_D : 0, right = i < AISLE_WALLS.length - 1 ? CUP_D : 0;
+    if (x > w - WALL_T / 2 - left - PAD && x < w + WALL_T / 2 + right + PAD) return false;
+  }
+  return true;
+}
+
+// Where to walk to when leaving an aisle: the middle of the aisle you are in.
+export function walkCentre(x: number) {
+  if (x < AISLE_WALLS[0]) return 0;
+  for (const c of aisleCentres()) if (Math.abs(x - c) <= 2) return c;
+  return x;
+}
+
+export function buildAisles(scene: THREE.Scene) {
+  const len = AISLE_FRONT_Z - PRODUCE_END_Z, zc = (AISLE_FRONT_Z + PRODUCE_END_Z) / 2;
+  const white = new THREE.MeshStandardMaterial({ color: 0xf3f3f0, roughness: 0.85 });
+  const shelfMat = new THREE.MeshStandardMaterial({ color: 0xd7dadd, roughness: 0.5, metalness: 0.3 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x8c939a, roughness: 0.45, metalness: 0.5 });
+  const plinthMat = new THREE.MeshStandardMaterial({ color: 0x3a3f44, roughness: 0.7 });
+  const unit = new THREE.BoxGeometry(1, 1, 1);
+  const add = (m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number) => {
+    const b = new THREE.Mesh(unit, m);
+    b.scale.set(sx, sy, sz);
+    b.position.set(x, y, z);
+    scene.add(b);
+  };
+  const bays = Math.floor(len / BAY);
+  const start = AISLE_FRONT_Z - (len - bays * BAY) / 2; // centre the bays along the aisle
+  const runZ = start - (bays * BAY) / 2;
+
+  AISLE_WALLS.forEach((w, i) => {
+    add(white, WALL_T, WALL_H, len, w, WALL_H / 2, zc);
+    for (const dir of [-1, 1]) {
+      if ((dir === -1 && i === 0) || (dir === 1 && i === AISLE_WALLS.length - 1)) continue;
+      const back = w + (dir * WALL_T) / 2;
+      const cx = back + (dir * CUP_D) / 2;
+      add(plinthMat, CUP_D, 0.1, bays * BAY, cx, 0.05, runZ);   // kick plate
+      add(shelfMat, CUP_D, 0.03, bays * BAY, cx, CUP_H, runZ);   // top
+      for (let b = 0; b <= bays; b++) add(postMat, CUP_D, CUP_H, 0.04, cx, CUP_H / 2, start - b * BAY); // side panels
+      for (let b = 0; b < bays; b++) {
+        const bz = start - (b + 0.5) * BAY;
+        for (const y of SHELF_YS) {
+          add(shelfMat, CUP_D, 0.03, BAY - 0.04, cx, y, bz);                      // shelf
+          add(postMat, 0.02, 0.05, BAY - 0.04, back + dir * CUP_D, y - 0.01, bz); // price rail
+        }
+      }
+    }
+  });
+  stamp("aisles built: " + aisleCentres().length + " aisles, " + bays + " bays per side");
+}

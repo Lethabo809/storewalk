@@ -31,7 +31,7 @@ function place(scene: THREE.Scene, x0: number, x1: number) {
   mesh.position.set((x0 + x1) / 2, SKIRT_H + h / 2, BACK_WALL_Z + 0.02);
   scene.add(mesh);
   console.log("[butchery] placed x", x0.toFixed(2), "to", x1.toFixed(2), "copies", n);
-  buildButcheryDisplays(scene, x0, x1, pickList);
+  buildButcheryDisplays(scene, x0, x1 - 2.0, pickList);
   new THREE.TextureLoader().load(
     "/textures/butchery-wall.png",
     (t) => {
