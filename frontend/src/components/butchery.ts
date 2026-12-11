@@ -1,3 +1,4 @@
+import { buildButcheryDisplays } from "./butcheryDisplays";
 import * as THREE from "three";
 
 const BACK_WALL_Z = -14.9;
@@ -7,7 +8,9 @@ const SKIRT_H = 0.35;
 const WALL_TOP = 3.2;
 const IMG_W = 1672, IMG_H = 941;
 
-export function buildButchery(scene: THREE.Scene) {
+let pickList: THREE.Object3D[] = [];
+export function buildButchery(scene: THREE.Scene, selectable: THREE.Object3D[] = []) {
+  pickList = selectable;
   console.log("[butchery] started");
   const t0 = performance.now();
   const tick = setInterval(() => {
@@ -28,6 +31,7 @@ function place(scene: THREE.Scene, x0: number, x1: number) {
   mesh.position.set((x0 + x1) / 2, SKIRT_H + h / 2, BACK_WALL_Z + 0.02);
   scene.add(mesh);
   console.log("[butchery] placed x", x0.toFixed(2), "to", x1.toFixed(2), "copies", n);
+  buildButcheryDisplays(scene, x0, x1, pickList);
   new THREE.TextureLoader().load(
     "/textures/butchery-wall.png",
     (t) => {

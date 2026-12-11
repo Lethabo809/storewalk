@@ -1,3 +1,4 @@
+import { setTileFront } from "./layout";
 import * as THREE from "three";
 import { PRODUCTS } from "@/data/storeData";
 
@@ -513,6 +514,7 @@ export function buildBakeryAmbience(scene: THREE.Scene, o: AmbienceOpts) {
   const L = o.startX - o.endX;
   const midX = (o.startX + o.endX) / 2;
   const unitFront = o.backWallZ + o.offWall + o.deepest;
+  console.log("[bakery] unitFront z =", unitFront.toFixed(2), "| deepest =", o.deepest.toFixed(2));
   const signZ = unitFront + 1.0;
 
   woodSign(scene, midX, signZ);
@@ -567,6 +569,7 @@ export function buildBakeryAmbience(scene: THREE.Scene, o: AmbienceOpts) {
 
   breadBasket(scene, o.endX - 0.3, o.backWallZ + o.offWall + 0.35);
 
+  setTileFront(signZ + 0.9);
   if (FLOOR_PATCH) {
     floorPatch(scene, o.endX - 0.6, o.wallRightX, o.backWallZ, signZ + 0.9);
   }

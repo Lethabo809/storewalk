@@ -13,11 +13,13 @@ import { buildBeverageDecor } from "./beverageDecor";
 import { buildBeverageWall } from "./beverageWall";
 import { buildIceCreamWall } from "./iceCreamWall";
 import { buildButchery } from "./butchery";
+import { buildAisleSign } from "./aisleSign";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
 import { buildProduceDisplays } from "./produceDisplays";
 import { makeFasciaTexture } from "./produceDecor";
+import { PRODUCE_END_Z, CROP_PRODUCE_ART } from "./layout";
 import { modelGeometry, modelMaterial } from "./productModels";
 import "./loadLog";
 import ModelViewer, { MODEL_FILES } from "./ModelViewer";
@@ -201,20 +203,29 @@ export default function Store() {
     // SHOPWALK_PRODUCE_FASCIA
     // Full-length green produce branding, facing shoppers on both sides.
     const fasciaTexture = makeFasciaTexture();
+    const cropFascia = (t: THREE.Texture, side: number) => {
+      if (!CROP_PRODUCE_ART) return t;
+      const c = t.clone();
+      c.needsUpdate = true;
+      const r = (1.1 - PRODUCE_END_Z) / 14.7;
+      c.repeat.x = r;
+      c.offset.x = side === -1 ? 0 : 1 - r;
+      return c;
+    };
 
     for (const side of [-1, 1] as const) {
       const fascia = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 0.48, 15.0),
+        new THREE.BoxGeometry(0.16, 0.48, 1.25 - PRODUCE_END_Z),
         new THREE.MeshStandardMaterial({ color: 0x245c35, roughness: 0.65 })
       );
-      fascia.position.set(side * 2.72, 2.48, -6.25);
+      fascia.position.set(side * 2.72, 2.48, (1.25 + PRODUCE_END_Z) / 2);
       scene.add(fascia);
 
       const fasciaFace = new THREE.Mesh(
-        new THREE.PlaneGeometry(14.7, 0.36),
-        new THREE.MeshBasicMaterial({ map: fasciaTexture })
+        new THREE.PlaneGeometry(1.1 - PRODUCE_END_Z, 0.36),
+        new THREE.MeshBasicMaterial({ map: cropFascia(fasciaTexture, side) })
       );
-      fasciaFace.position.set(side * 2.625, 2.48, -6.25);
+      fasciaFace.position.set(side * 2.625, 2.48, (1.1 + PRODUCE_END_Z) / 2);
       fasciaFace.rotation.y = -side * Math.PI / 2;
       scene.add(fasciaFace);
 
@@ -224,10 +235,10 @@ export default function Store() {
       scene.add(produceLight);
 
       const led = new THREE.Mesh(
-        new THREE.BoxGeometry(0.035, 0.025, 14.6),
+        new THREE.BoxGeometry(0.035, 0.025, 1.05 - PRODUCE_END_Z),
         new THREE.MeshBasicMaterial({ color: 0xffe8bd })
       );
-      led.position.set(side * 2.48, 2.22, -6.25);
+      led.position.set(side * 2.48, 2.22, (1.05 + PRODUCE_END_Z) / 2);
       scene.add(led);
     }
 
@@ -238,7 +249,8 @@ export default function Store() {
     buildBeverageDecor(scene);
     buildBeverageWall(scene);
     buildIceCreamWall(scene);
-    buildButchery(scene);
+    buildButchery(scene, selectable);
+    buildAisleSign(scene);
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
@@ -493,7 +505,7 @@ export default function Store() {
     const walkable = (x: number, z: number) => insideWalkable(x, z) || outside.walkable(x, z);
     const insideWalkable = (x: number, z: number) =>
       x >= -1.4 && x <= 31.4 && z >= -14.5 && z <= 6 &&
-      (z >= 2.5 || z <= -13 || Math.abs(x - Math.round(x / 6) * 6) <= 1.4 || (x >= 2.4 && x <= 27.6));
+      (z >= 2.5 || z <= -13 || (x <= 2.4 && z <= PRODUCE_END_Z) || Math.abs(x - Math.round(x / 6) * 6) <= 1.4 || (x >= 2.4 && x <= 27.6));
     let down: { x: number; y: number; t: number; moved: number } | null = null;
     const el = renderer.domElement;
     el.style.touchAction = "none";

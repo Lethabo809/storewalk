@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildBackWall, makeCrateLabelTexture, makeCrateSlatTexture } from "./produceDecor";
+import { PRODUCE_END_Z, CROP_PRODUCE_ART, stamp } from "./layout";
 import { buildPriceTicket } from "./produceTickets";
 import { PRODUCTS } from "../data/storeData";
 
@@ -270,14 +271,21 @@ function buildWalls(scene: THREE.Scene) {
   const tl = new THREE.TextureLoader();
   for (const side of [-1, 1] as const) {
     const tex = tl.load(side === -1 ? WALL_LEFT : WALL_RIGHT);
+    const front = WALL_Z + WALL_LEN / 2;
+    const len = front - PRODUCE_END_Z;
+    if (CROP_PRODUCE_ART) {
+      tex.repeat.x = len / WALL_LEN;
+      tex.offset.x = side === -1 ? 0 : 1 - len / WALL_LEN;
+    }
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const wall = new THREE.Mesh(
-      new THREE.PlaneGeometry(WALL_LEN, WALL_H),
+      new THREE.PlaneGeometry(len, WALL_H),
       new THREE.MeshBasicMaterial({ map: tex })
     );
-    wall.position.set(side * WALL_X, WALL_H / 2, WALL_Z);
+    wall.position.set(side * WALL_X, WALL_H / 2, (front + PRODUCE_END_Z) / 2);
     wall.rotation.y = -side * Math.PI / 2; // face into the aisle
+    stamp("produce wall " + side + " len " + len.toFixed(1));
     scene.add(wall);
   }
 }

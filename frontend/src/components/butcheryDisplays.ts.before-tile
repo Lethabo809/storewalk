@@ -1,0 +1,119 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { stamp } from "./layout";
+
+const DIR = "/models/butchery/";
+const BACK_WALL_Z = -14.9;
+const FRIDGE_H = 2.5;       // fridge height in metres
+const DEPTH_STRETCH = 1.4;  // how much deeper than the real model
+const FRONT_Z = -11.1;      // fridge fronts line up with the bakery tiles
+const MAX_STRETCH = 2.5;    // how far a fridge may be widened beyond its real shape
+const SIDE_GAP = 0.15;      // space at each end and between the two fridges
+const FRIDGE_TURN = 0;      // change to Math.PI if the fridges face the wall
+// shelf heights as a share of fridge height, top shelf first, bottom well last (used if the scan fails)
+const FALLBACK_SHELVES = [0.79, 0.68, 0.57, 0.46, 0.3];
+
+const ITEMS: Record<string, { file: string; size: number }> = {
+  beef: { file: "beef", size: 0.24 },
+  steak: { file: "meat_piece_raw", size: 0.22 },
+  lowpoly: { file: "low-poly_raw_meat", size: 0.22 },
+  pork: { file: "pork_thanksgivingday_koreanfood", size: 0.22 },
+  bacon: { file: "bacon", size: 0.22 },
+  sausages: { file: "package_of_yummy_sausages", size: 0.24 },
+  breast: { file: "chicken_breast", size: 0.2 },
+  chicken: { file: "raw_chicken", size: 0.26 },
+  fish: { file: "fish", size: 0.4 },
+};
+
+// Per fridge, per level (top shelf first, bottom well last): [left half, right half]
+const LAYOUT: string[][][] = [
+  [["beef", "beef"], ["steak", "steak"], ["lowpoly", "lowpoly"], ["pork", "pork"], ["bacon", "sausages"]],
+  [["breast", "breast"], ["chicken", "chicken"], ["sausages", "sausages"], ["bacon", "bacon"], ["fish", "fish"]],
+];
+
+const loader = new GLTFLoader();
+let current: THREE.Group | null = null;
+
+// Copy a model, shrink it to `size` (and no taller than maxH), and stand it on y = 0.
+function fit(src: THREE.Object3D, size: number, maxH: number) {
+  const g = src.clone(true);
+  let b = new THREE.Box3().setFromObject(g);
+  const s = b.getSize(new THREE.Vector3());
+  g.scale.multiplyScalar(Math.min(size / Math.max(s.x, s.y, s.z), maxH / s.y));
+  b = new THREE.Box3().setFromObject(g);
+  const c = b.getCenter(new THREE.Vector3());
+  g.position.x -= c.x; g.position.y -= b.min.y; g.position.z -= c.z;
+  const holder = new THREE.Group();
+  holder.add(g);
+  return { obj: holder, w: b.max.x - b.min.x };
+}
+
+// Drop a line straight down through the fridge and note every upward-facing surface it hits.
+function findShelves(fridge: THREE.Object3D, x: number, z: number, H: number) {
+  fridge.updateMatrixWorld(true);
+  const rc = new THREE.Raycaster(new THREE.Vector3(x, H + 1, z), new THREE.Vector3(0, -1, 0));
+  const ys: number[] = [];
+  for (const h of rc.intersectObject(fridge, true)) {
+    if (!h.face) continue;
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+    const y = h.point.y;
+    if (n.y > 0.5 && y > 0.1 * H && y < 0.9 * H && !ys.some((v) => Math.abs(v - y) < 0.05)) ys.push(y);
+  }
+  return ys.sort((a, b) => b - a);
+}
+
+export async function buildButcheryDisplays(scene: THREE.Scene, x0: number, x1: number) {
+  if (current) scene.remove(current);
+  const mine = new THREE.Group();
+  current = mine;
+  const files = ["market_refrigerator", ...new Set(Object.values(ITEMS).map((i) => i.file))];
+  const models: Record<string, THREE.Object3D> = {};
+  await Promise.all(files.map(async (f) => {
+    try { models[f] = (await loader.loadAsync(`${DIR}${f}-lite.glb`)).scene; }
+    catch (e) { console.error("[butchery] load failed", f, e); stamp("load failed: " + f); }
+  }));
+  if (current !== mine) return; // a newer call replaced this one
+  const src = models["market_refrigerator"];
+  if (!src) return;
+  src.rotation.y = FRIDGE_TURN;
+  const raw = new THREE.Box3().setFromObject(src).getSize(new THREE.Vector3());
+  const slotW = (x1 - x0 - SIDE_GAP * 3) / 2;
+  const sy = FRIDGE_H / raw.y;
+  const sx = Math.min(slotW / raw.x, sy * MAX_STRETCH);
+
+  for (let i = 0; i < 2; i++) {
+    const f = src.clone(true);
+    f.scale.set(sx, sy, sy * DEPTH_STRETCH);
+    mine.add(f);
+    let b = new THREE.Box3().setFromObject(f);
+    const cx = x0 + SIDE_GAP + slotW / 2 + i * (slotW + SIDE_GAP);
+    f.position.x += cx - (b.min.x + b.max.x) / 2;
+    f.position.y -= b.min.y;
+    f.position.z += Math.max(FRONT_Z - b.max.z, BACK_WALL_Z + 0.08 - b.min.z);
+    b = new THREE.Box3().setFromObject(f);
+    const W = b.max.x - b.min.x, H = b.max.y, D = b.max.z - b.min.z, zc = (b.min.z + b.max.z) / 2;
+    const found = findShelves(f, b.min.x + W / 4, zc, H);
+    const shelves = found.length === 5 ? found : FALLBACK_SHELVES.map((r) => r * H);
+    stamp(`fridge ${i + 1}: ${W.toFixed(1)}m wide, shelves found ${found.length}`);
+    const halfW = (W * 0.88) / 2;
+    shelves.forEach((y, lvl) => {
+      const gap = (lvl === 0 ? 0.9 * H : shelves[lvl - 1]) - y;
+      LAYOUT[i][lvl].forEach((id, half) => {
+        const it = ITEMS[id], m = models[it.file];
+        if (!m) return;
+        const n = Math.max(1, Math.floor(halfW / (fit(m, it.size, gap * 0.6).w * 1.15)));
+        const left = b.min.x + W * 0.06 + half * halfW;
+        for (let k = 0; k < n; k++) {
+          for (const dz of [-0.12, 0.12]) {
+            const p = fit(m, it.size, gap * 0.6).obj;
+            p.position.set(left + (k + 0.5) * (halfW / n), y + 0.01, zc + dz * D);
+            p.rotation.y = (Math.random() - 0.5) * 0.3;
+            mine.add(p);
+          }
+        }
+      });
+    });
+  }
+  scene.add(mine);
+  stamp("butchery items placed");
+}
