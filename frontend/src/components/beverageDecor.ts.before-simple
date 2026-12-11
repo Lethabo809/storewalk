@@ -1,0 +1,120 @@
+import * as THREE from "three";
+
+const FX = 32.05;          // fridge centre x (same as beverageFridges.ts)
+const FRONT_X = 31.58;     // just in front of the fridge doors
+const FR_Z0 = 1.25, FR_LEN = 9.3;
+const FR_ZC = FR_Z0 - FR_LEN / 2;
+
+function tex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  draw(c.getContext("2d")!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+const center = (g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string) => {
+  g.fillStyle = color; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = `bold ${size}px Arial, sans-serif`;
+  g.fillText(text, x, y);
+};
+
+export function buildBeverageDecor(scene: THREE.Scene) {
+  const plane = (w: number, h: number, t: THREE.Texture, x: number, y: number, z: number, ry: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t }));
+    m.position.set(x, y, z); m.rotation.y = ry; scene.add(m); return m;
+  };
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
+    m.position.set(x, y, z); scene.add(m); return m;
+  };
+
+  // 1. lit header strip on top of the fridges
+  const header = tex(2048, 102, (g) => {
+    const bg = g.createLinearGradient(0, 0, 0, 102);
+    bg.addColorStop(0, "#0f4c81"); bg.addColorStop(1, "#08284a");
+    g.fillStyle = bg; g.fillRect(0, 0, 2048, 102);
+    g.fillStyle = "#4fc3f7"; g.fillRect(0, 0, 2048, 6); g.fillRect(0, 96, 2048, 6);
+    center(g, "COLD DRINKS", 1024, 54, 74, "#ffffff");
+  });
+  plane(FR_LEN, FR_LEN / 20.07 * 1.0, header, FRONT_X, 2.42, FR_ZC, -Math.PI / 2);
+
+  // 2. hanging banners over the aisle, readable from both directions
+  const banner = (z: number, a: string, b: string, c1: string, c2: string, accent: string) => {
+    const t = tex(640, 280, (g) => {
+      const bg = g.createLinearGradient(0, 0, 0, 280);
+      bg.addColorStop(0, c1); bg.addColorStop(1, c2);
+      g.fillStyle = bg; g.fillRect(0, 0, 640, 280);
+      g.strokeStyle = "#ffffff"; g.lineWidth = 8; g.strokeRect(10, 10, 620, 260);
+      center(g, a, 320, 110, 104, "#ffffff");
+      center(g, b, 320, 215, 46, accent);
+    });
+    for (const [ry, dz] of [[0, 0.004], [Math.PI, -0.004]] as const) plane(1.6, 0.7, t, 30, 2.55, z + dz, ry);
+    for (const dx of [-0.6, 0.6]) {
+      const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 6),
+        new THREE.MeshStandardMaterial({ color: 0x555555, roughness: 0.5, metalness: 0.8 }));
+      wire.position.set(30 + dx, 3.05, z); scene.add(wire);
+    }
+  };
+  banner(-4.5, "ICE COLD", "DRINKS FROM R12.99", "#1976d2", "#0d3c78", "#bbdefb");
+  banner(-7.5, "ENERGY", "FROM R24.99", "#1b1b1b", "#000000", "#76ff03");
+
+  // 3. carton pallets on the free stretch past the fridges
+  const carton = (label: string, band: string, text: string) => tex(256, 256, (g) => {
+    g.fillStyle = "#c9a46c"; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = band; g.fillRect(0, 70, 256, 116);
+    center(g, label, 128, 128, 44, text);
+    g.fillStyle = "rgba(0,0,0,0.12)"; g.fillRect(0, 0, 256, 6); g.fillRect(0, 250, 256, 6);
+  });
+  const pallet = (zc: number, t: THREE.Texture, title: string, sub: string, c1: string, c2: string) => {
+    box(0.9, 0.14, 1.2, FX, 0.07, zc, 0x8d6e4b);
+    const geo = new THREE.BoxGeometry(0.4, 0.22, 0.3);
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ map: t }), 2 * 4 * 6);
+    let n = 0;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    for (let l = 0; l < 6; l++) for (let ix = 0; ix < 2; ix++) for (let iz = 0; iz < 4; iz++) {
+      const r = Math.sin(n * 12.9898 + zc * 7.1) * 43758.5453; const j = r - Math.floor(r) - 0.5;
+      q.setFromEuler(new THREE.Euler(0, j * 0.05, 0));
+      p.set(FX + (ix - 0.5) * 0.4 + j * 0.01, 0.14 + 0.11 + l * 0.22, zc + (iz - 1.5) * 0.3 - j * 0.01);
+      im.setMatrixAt(n++, m.compose(p, q, one));
+    }
+    im.castShadow = true; im.receiveShadow = true;
+    scene.add(im);
+    // price sign on two posts
+    for (const dz of [-0.5, 0.5]) box(0.02, 0.36, 0.02, FRONT_X + 0.1, 1.64, zc + dz, 0x555555);
+    const st = tex(512, 128, (g) => {
+      g.fillStyle = c1; g.fillRect(0, 0, 512, 128); g.fillStyle = c2; g.fillRect(0, 0, 512, 10);
+      center(g, title, 256, 50, 54, "#ffffff");
+      center(g, sub, 256, 100, 36, "#ffe082");
+    });
+    plane(1.2, 0.3, st, FRONT_X + 0.09, 1.65, zc, -Math.PI / 2);
+  };
+  pallet(-9.0, carton("COLA 24", "#c62828", "#ffffff"), "COLA 24 PACK", "SPECIAL R149.99", "#b71c1c", "#ffffff");
+  pallet(-10.6, carton("ENERGY", "#111111", "#76ff03"), "ENERGY 12 PACK", "SPECIAL R269.99", "#111111", "#76ff03");
+
+  // 4. poster on the back wall at the end of the aisle
+  const poster = tex(1024, 640, (g) => {
+    const bg = g.createLinearGradient(0, 0, 0, 640);
+    bg.addColorStop(0, "#0288d1"); bg.addColorStop(1, "#01406b");
+    g.fillStyle = bg; g.fillRect(0, 0, 1024, 640);
+    center(g, "STAY COOL", 512, 150, 130, "#ffffff");
+    center(g, "Ice cold drinks in aisle 6", 512, 255, 48, "#b3e5fc");
+    const cols = ["#1565c0", "#c62828", "#757575", "#212121", "#7b1fa2", "#2e7d32"];
+    cols.forEach((c, i) => {
+      const x = 112 + i * 160;
+      g.fillStyle = c; g.beginPath(); g.roundRect(x, 340, 96, 220, 18); g.fill();
+      g.fillStyle = "#e0e0e0"; g.fillRect(x, 340, 96, 16); g.fillRect(x, 544, 96, 16);
+      g.fillStyle = "#ffffff"; g.fillRect(x + 8, 400, 80, 60);
+    });
+    g.strokeStyle = "#ffffff"; g.lineWidth = 10; g.strokeRect(5, 5, 1014, 630);
+  });
+  plane(3.2, 2.0, poster, 30, 1.65, -14.88, 0);
+
+  // 5. rubber mat in front of the fridges
+  const mat = new THREE.Mesh(new THREE.PlaneGeometry(1.0, FR_LEN),
+    new THREE.MeshStandardMaterial({ color: 0x2b2f33, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  mat.rotation.x = -Math.PI / 2;
+  mat.position.set(31.1, 0.006, FR_ZC);
+  scene.add(mat);
+}

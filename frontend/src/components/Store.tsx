@@ -8,15 +8,19 @@ import * as THREE from "three";
 
 import { PRODUCTS, SLOTS, SLOT_RANK } from "@/data/storeData";
 import { buildBeverageFridges } from "./beverageFridges";
+import { buildBakery } from "./bakeryDisplays";
 import { buildBeverageDecor } from "./beverageDecor";
 import { buildBeverageWall } from "./beverageWall";
+import { buildIceCreamWall } from "./iceCreamWall";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
 import { buildProduceDisplays } from "./produceDisplays";
 import { makeFasciaTexture } from "./produceDecor";
 import { modelGeometry, modelMaterial } from "./productModels";
+import "./loadLog";
 import ModelViewer, { MODEL_FILES } from "./ModelViewer";
+import { statsTick } from "./perfStats";
 
 const PHOTOS: Record<string, HTMLImageElement> = {};
 const LAST_CENTS: Record<string, number> = {};
@@ -229,17 +233,15 @@ export default function Store() {
     buildProduceAisle(scene, PRODUCTS);
     buildProduceDisplays(scene, selectable);
     buildBeverageFridges(scene, selectable);
+    buildBakery(scene, selectable);
     buildBeverageDecor(scene);
     buildBeverageWall(scene);
+    buildIceCreamWall(scene);
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
     const AISLE_SIGNS: [string, string, string[], string[], number][] = [
       ["1", "FRUIT & VEG", ["FRUIT", "VEGETABLES", "SALADS"], ["HERBS", "POTATOES", "ONIONS"], 0],
-      ["2", "MEAT & FISH", ["BEEF", "CHICKEN", "LAMB"], ["FISH", "SAUSAGES", "DELI"], 6],
-      ["3", "BAKERY", ["BREAD", "SCONES", "CAKES"], ["ROLLS", "PASTRIES", "MUFFINS"], 12],
-      ["4", "DAIRY", ["MILK", "CHEESE", "YOGHURT"], ["EGGS", "BUTTER", "CREAM"], 18],
-      ["5", "FROZEN", ["ICE CREAM", "VEGETABLES", "READY MEALS"], ["CHIPS", "PIZZA", "FISH FINGERS"], 24],
       ["6", "BEVERAGES", ["COLA", "ENERGY DRINKS", "JUICE"], ["SODA", "MONSTER", "RED BULL"], 30],
     ];
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.4, metalness: 0.8 });
@@ -489,7 +491,7 @@ export default function Store() {
     const walkable = (x: number, z: number) => insideWalkable(x, z) || outside.walkable(x, z);
     const insideWalkable = (x: number, z: number) =>
       x >= -1.4 && x <= 31.4 && z >= -14.5 && z <= 6 &&
-      (z >= 2.5 || z <= -13 || Math.abs(x - Math.round(x / 6) * 6) <= 1.4);
+      (z >= 2.5 || z <= -13 || Math.abs(x - Math.round(x / 6) * 6) <= 1.4 || (x >= 2.4 && x <= 27.6));
     let down: { x: number; y: number; t: number; moved: number } | null = null;
     const el = renderer.domElement;
     el.style.touchAction = "none";
@@ -631,6 +633,7 @@ export default function Store() {
       outside.update(dt, camera, hasTrolley);
       setOutside(outside.isOutside(camera));
       renderer.render(scene, camera);
+      statsTick(renderer, scene);
       raf = requestAnimationFrame(tick);
     };
     // enableShadows(scene);
@@ -855,7 +858,7 @@ export default function Store() {
         display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span>
           StoreWalk
-          {([["Produce", 0], ["Meat & fish", 6], ["Bakery", 12], ["Dairy", 18], ["Frozen", 24], ["Beverages", 30]] as const).map(([label, x]) => (
+          {([["Produce", 0], ["Beverages", 30]] as const).map(([label, x]) => (
             <button key={label} onClick={() => walkRef.current(x)}
               style={{ marginLeft: 8, padding: "4px 10px", borderRadius: 8, fontSize: 13,
                 border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20" }}>

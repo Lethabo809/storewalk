@@ -12,7 +12,7 @@ const REFLECTIONS = 1.0; // how shiny floor and glass look
 
 const AISLES = [0, 6, 12, 18, 24, 30];
 // Light colour over each department: produce, meat, bakery, dairy, frozen, pantry
-const DEPT_LIGHT = [0xfff4dc, 0xfff0f0, 0xffdcae, 0xe8f4ff, 0xd6ebff, 0xfff6e6];
+const DEPT_LIGHT = [0xfff4dc, 0xfff8ec, 0xfff8ec, 0xfff8ec, 0xfff8ec, 0xfff6e6];
 // Header colour on top of each shelf run
 const DEPT_HEADER = [0x2e7d32, 0xb71c1c, 0x8d6e63, 0x1565c0, 0x0277bd, 0xf9a825];
 
@@ -302,12 +302,12 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   // frozen (doors), pantry
   AISLES.forEach((ax, i) => {
     for (const side of [-1, 1] as const) {
-      if (i !== 0 && !(i === 5 && side === 1)) fixtureRun(scene, ax, side, i, i === 3 || i === 4, i === 4);
+      if (i === 5 && side === -1) fixtureRun(scene, ax, side, i, false, false);
     }
   });
 
   // Department signs hang from the ceiling on wires
-  for (const x of AISLES) {
+  for (const x of [0, 30]) {
     for (const dx of [-1.0, 1.0]) {
       const wire = new THREE.Mesh(
         new THREE.CylinderGeometry(0.008, 0.008, CEILING_Y - 2.8, 6), std(0x555555, 0.5, 0.8));

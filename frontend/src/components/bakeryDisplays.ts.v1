@@ -1,0 +1,63 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+
+// ---- tweak these ----
+const BACK_WALL_Z = -14.9;  // back wall of the shop
+const CENTRE_X = 23;        // middle of the bakery (right third of the back)
+const RACK_FILE = "/models/bakery/the_display_rack-lite.glb";
+const CASE_FILE = "/models/bakery/vitrina_de_pan_bakery_display_case-lite.glb";
+const RACK_H = 1.9;         // metres tall
+const CASE_H = 1.1;
+const RACK_TURN = 0;        // quarter turns (0-3) if a model faces the wrong way
+const CASE_TURN = 0;
+const CASE_GAP = 2.2;       // floor between racks and cases
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+// turn, scale to height h, stand on the floor centred; returns the group and its size
+function prep(root: THREE.Object3D, h: number, turns: number) {
+  const g = new THREE.Group();
+  g.add(root);
+  root.rotation.y = (turns * Math.PI) / 2;
+  g.updateMatrixWorld(true);
+  let b = new THREE.Box3().setFromObject(g);
+  root.scale.multiplyScalar(h / (b.max.y - b.min.y));
+  g.updateMatrixWorld(true);
+  b = new THREE.Box3().setFromObject(g);
+  const c = b.getCenter(new THREE.Vector3());
+  root.position.set(-c.x, -b.min.y, -c.z);
+  g.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
+  return { g, size };
+}
+
+export async function buildBakery(scene: THREE.Scene, _selectable?: THREE.Object3D[]) {
+  try {
+    const [rg, cg] = await Promise.all([loader.loadAsync(RACK_FILE), loader.loadAsync(CASE_FILE)]);
+    const rack = prep(rg.scene, RACK_H, RACK_TURN);
+    const vcase = prep(cg.scene, CASE_H, CASE_TURN);
+    console.info("[bakery] rack size", rack.size, "case size", vcase.size);
+
+    // 4 racks side by side against the back wall
+    const rw = rack.size.x + 0.1;
+    const rz = BACK_WALL_Z + rack.size.z / 2 + 0.05;
+    for (let i = 0; i < 4; i++) {
+      const r = rack.g.clone(true);
+      r.position.set(CENTRE_X + (i - 1.5) * rw, 0, rz);
+      scene.add(r);
+    }
+
+    // 2 cases in front, like a counter
+    const cw = vcase.size.x + 0.05;
+    const cz = BACK_WALL_Z + rack.size.z + CASE_GAP + vcase.size.z / 2;
+    for (let i = 0; i < 2; i++) {
+      const c = vcase.g.clone(true);
+      c.position.set(CENTRE_X + (i - 0.5) * cw, 0, cz);
+      scene.add(c);
+    }
+  } catch (e) {
+    console.error("[bakery] failed", e);
+  }
+}

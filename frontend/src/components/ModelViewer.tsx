@@ -8,6 +8,14 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 // Which model file shows each product. Products not listed here get no button.
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+
+function makeLoader() {
+  const l = new GLTFLoader();
+  l.setMeshoptDecoder(MeshoptDecoder);
+  return l;
+}
+
 export const MODEL_FILES: Record<string, string> = {
   p1: "tomato_lite.glb",
   p2: "banana_lite.glb",
@@ -31,6 +39,16 @@ export const MODEL_FILES: Record<string, string> = {
   k7: "red_bull_energy_drink_can_lite.glb",
   k8: "grape_fanta_can_lite.glb",
   k9: "redbull__green_energy_drink_can_lite.glb",
+  bk5: "bakery/blueberry_muffin-lite.glb",
+  bk6: "bakery/chocolate_starbucks_muffin-lite.glb",
+  bk7: "bakery/chocolate_chip_muffin_with_raytracing_baked-lite.glb",
+  bk8: "bakery/extra_chocolate_marshmallow_cupcake-lite.glb",
+  bk9: "bakery/carrot_cake-lite.glb",
+  bk10: "bakery/midnight_slice_-_cake-lite.glb",
+  bk1: "bakery/bread-lite.glb",
+  bk2: "bakery/bread_1-lite.glb",
+  bk3: "bakery/bread_with_seeds-lite.glb",
+  bk4: "bakery/nut_bread-lite.glb",
 };
 
 export default function ModelViewer({ file, title, price, onClose }: {
@@ -86,7 +104,7 @@ export default function ModelViewer({ file, title, price, onClose }: {
     };
     tick();
 
-    new GLTFLoader().loadAsync(`/models/${file}`).then((gltf) => {
+    makeLoader().loadAsync(`/models/${file}`).then((gltf) => {
       if (!alive) return;
       const obj = gltf.scene;
       const box = new THREE.Box3().setFromObject(obj);

@@ -1,0 +1,290 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+// set to true if the sign's letters come out mirrored / facing the wall
+const FLIP = false;
+
+function addSign(scene: THREE.Scene) {
+  new GLTFLoader().load("/models/ice_cream_sign_lite.glb", (gltf) => {
+    const m = gltf.scene;
+    const b = new THREE.Box3().setFromObject(m);
+    const size = b.getSize(new THREE.Vector3());
+    const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2;
+    const k = Math.min(2.4 / size.y, 6.4 / size.x);
+    m.position.set(-cx, -cy, FLIP ? -b.max.z : -b.min.z);
+    const g = new THREE.Group();
+    g.add(m);
+    g.scale.setScalar(k);
+    g.rotation.y = FLIP ? Math.PI / 2 : -Math.PI / 2;
+    g.position.set(34.87, 1.75, -11.45);
+    scene.add(g);
+
+    // pink light thrown onto the wall and floor
+    const lamp = new THREE.PointLight(0xff7ab8, 7, 8, 1.4);
+    lamp.position.set(34.0, 1.75, -11.45);
+    scene.add(lamp);
+
+    // soft glowing halo behind the sign
+    const hc = document.createElement("canvas");
+    hc.width = hc.height = 256;
+    const hg = hc.getContext("2d")!;
+    const rg = hg.createRadialGradient(128, 128, 0, 128, 128, 128);
+    rg.addColorStop(0, "rgba(255,120,185,0.95)");
+    rg.addColorStop(0.45, "rgba(255,120,185,0.35)");
+    rg.addColorStop(1, "rgba(255,120,185,0)");
+    hg.fillStyle = rg; hg.fillRect(0, 0, 256, 256);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(hc), transparent: true, opacity: 0.6,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    halo.scale.set(7, 4.2, 1);
+    halo.position.set(34.84, 1.75, -11.45);
+    scene.add(halo);
+  }, undefined, (e) => console.error("[ice cream sign]", e));
+}
+
+// Freezers continue the fridge row: same x line, same depth, right after fridge 3
+// Right-hand wall: freezer section, starting a little before where the fridges end
+const WALL_START = -6.6;   // move toward 1.25 for more, toward -8.05 for less
+const WALL_END = -14.9;    // back wall
+const WALL_LEN = WALL_START - WALL_END;
+const WALL_Z = (WALL_START + WALL_END) / 2;
+
+const FREEZER_X = 32.05;               // same centre line as the fridges
+const FREEZER_LEN = 3.4;               // width along the aisle, each
+const FREEZER_DEPTH = 0.9;             // same depth as the fridges
+const FREEZER_H = 1.2;                 // height
+const FREEZER_Z = [-9.75, -13.15];     // centres: fills z=-8.05 to the back wall
+
+function addFreezers(scene: THREE.Scene) {
+  new GLTFLoader().load("/models/ice_cream_freezer_lite.glb", (gltf) => {
+    const b = new THREE.Box3().setFromObject(gltf.scene);
+    const size = b.getSize(new THREE.Vector3());
+    for (const z of FREEZER_Z) {
+      const m = gltf.scene.clone(true);
+      m.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+      const g = new THREE.Group();
+      g.add(m);
+      g.scale.set(FREEZER_LEN / size.x, FREEZER_H / size.y, FREEZER_DEPTH / size.z);
+      g.rotation.y = -Math.PI / 2;
+      g.position.set(FREEZER_X, 0, z);
+      scene.add(g);
+    }
+  }, undefined, (e) => console.error("[ice cream freezer]", e));
+}
+
+// Lively printed mural on the right-hand wall, entrance up to the stripes
+function addWarmWall(scene: THREE.Scene) {
+  const FRONT = 6.9;                       // inside face of the front wall
+  const END = WALL_START - 0.02;           // tuck just behind the stripes, no gap
+  const len = FRONT - END;
+  const W = 4096, H = Math.round((W * 3.2) / len);
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  let seed = 21;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const rr = (a: number, b: number) => a + rnd() * (b - a);
+  const circle = (x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, 6.283); g.fill(); };
+
+  // warm cream base
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#fbf5ea"); bg.addColorStop(1, "#f5ead6");
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+  // soft pastel confetti
+  const pastel = ["#ffd9c9", "#d6f0e6", "#ffe9a8", "#cfe8fb", "#f9cfe0", "#e6dcf7"];
+  for (let i = 0; i < 110; i++) {
+    g.globalAlpha = rr(0.35, 0.7); g.fillStyle = pastel[i % pastel.length];
+    circle(rr(0, W), rr(0, H * 0.7), rr(14, 80));
+  }
+  g.globalAlpha = 1;
+
+  // layered waves along the bottom
+  const waves = ["#c9edf5", "#9bdcec", "#5fc0dc", "#2d9cc8"];
+  waves.forEach((col, i) => {
+    const base = H * 0.74 + i * H * 0.065, amp = 18 + i * 6, f = 0.004 + i * 0.0007, ph = i * 1.7;
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 16) g.lineTo(x, base + Math.sin(x * f + ph) * amp);
+    g.lineTo(W, H); g.closePath(); g.fill();
+    g.strokeStyle = "rgba(255,255,255,0.55)"; g.lineWidth = 5; g.beginPath();
+    for (let x = 0; x <= W; x += 16) {
+      const y = base + Math.sin(x * f + ph) * amp;
+      if (x) g.lineTo(x, y); else g.moveTo(x, y);
+    }
+    g.stroke();
+  });
+  for (let i = 0; i < 160; i++) {
+    const x = rr(0, W), y = rr(H * 0.76, H), r = rr(4, 16);
+    g.fillStyle = "rgba(255,255,255,0.25)"; circle(x, y, r);
+    g.strokeStyle = "rgba(255,255,255,0.7)"; g.lineWidth = 3; g.beginPath(); g.arc(x, y, r, 0, 6.283); g.stroke();
+  }
+
+  // ---- little illustrations ----
+  const citrus = (x: number, y: number, r: number, rind: string, flesh: string) => {
+    g.fillStyle = rind; circle(x, y, r);
+    g.fillStyle = "#fff7e0"; circle(x, y, r * 0.88);
+    g.fillStyle = flesh; circle(x, y, r * 0.78);
+    g.strokeStyle = "#fff7e0"; g.lineWidth = r * 0.05;
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78); g.stroke();
+    }
+    g.fillStyle = "#fff7e0"; circle(x, y, r * 0.07);
+  };
+  const can = (x: number, y: number, w: number, h: number, col: string, tilt: number) => {
+    g.save(); g.translate(x, y); g.rotate(tilt);
+    g.shadowColor = "rgba(0,40,60,0.25)"; g.shadowBlur = 18; g.shadowOffsetY = 10;
+    g.fillStyle = col; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, w * 0.16); g.fill();
+    g.shadowColor = "transparent";
+    g.fillStyle = "rgba(255,255,255,0.9)"; g.beginPath();
+    g.moveTo(-w / 2, -h * 0.06); g.quadraticCurveTo(0, -h * 0.2, w / 2, -h * 0.06);
+    g.lineTo(w / 2, h * 0.1); g.quadraticCurveTo(0, -h * 0.04, -w / 2, h * 0.1); g.closePath(); g.fill();
+    g.fillStyle = "#d9dee2"; g.beginPath(); g.roundRect(-w * 0.4, -h / 2 - 8, w * 0.8, 16, 8); g.fill();
+    g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(-w * 0.34, -h * 0.42, w * 0.1, h * 0.84);
+    g.restore();
+  };
+  const ice = (x: number, y: number, sz: number, rot: number) => {
+    g.save(); g.translate(x, y); g.rotate(rot);
+    g.fillStyle = "rgba(255,255,255,0.65)"; g.strokeStyle = "rgba(255,255,255,0.95)"; g.lineWidth = 5;
+    g.beginPath(); g.roundRect(-sz / 2, -sz / 2, sz, sz, sz * 0.2); g.fill(); g.stroke();
+    g.fillStyle = "rgba(170,225,245,0.5)"; g.beginPath(); g.roundRect(-sz * 0.3, -sz * 0.3, sz * 0.6, sz * 0.6, sz * 0.12); g.fill();
+    g.restore();
+  };
+  const glass = (x: number, y: number, w: number, h: number, liquid: string, straw: string) => {
+    g.save(); g.translate(x, y);
+    g.strokeStyle = straw; g.lineWidth = w * 0.07; g.lineCap = "round";
+    g.beginPath(); g.moveTo(w * 0.1, -h * 0.1); g.lineTo(w * 0.28, -h * 0.62); g.stroke();
+    const body = () => {
+      g.beginPath(); g.moveTo(-w / 2, -h / 2); g.lineTo(w / 2, -h / 2);
+      g.lineTo(w * 0.38, h / 2); g.lineTo(-w * 0.38, h / 2); g.closePath();
+    };
+    g.fillStyle = "rgba(255,255,255,0.55)"; body(); g.fill();
+    g.save(); body(); g.clip();
+    g.fillStyle = liquid; g.fillRect(-w / 2, -h * 0.34, w, h);
+    g.restore();
+    for (const [a, b] of [[-0.18, -0.12], [0.12, -0.2], [0.02, 0.12]]) ice(a * w, b * h, w * 0.26, a * 2);
+    g.strokeStyle = "rgba(255,255,255,0.95)"; g.lineWidth = 7; body(); g.stroke();
+    g.fillStyle = "rgba(255,255,255,0.5)"; g.fillRect(-w * 0.36, -h * 0.42, w * 0.07, h * 0.7);
+    g.restore();
+    citrus(x + w * 0.5, y - h * 0.5, w * 0.2, "#f2c230", "#ffe27a");
+  };
+  const carton = (x: number, y: number, w: number, h: number, col: string) => {
+    g.save(); g.translate(x, y);
+    g.shadowColor = "rgba(0,40,60,0.25)"; g.shadowBlur = 18; g.shadowOffsetY = 10;
+    g.fillStyle = col; g.fillRect(-w / 2, -h / 2, w, h * 0.8);
+    g.shadowColor = "transparent";
+    g.fillStyle = "rgba(255,255,255,0.35)"; g.beginPath();
+    g.moveTo(-w / 2, -h / 2); g.lineTo(0, -h * 0.72); g.lineTo(w / 2, -h / 2); g.closePath(); g.fill();
+    g.fillStyle = "#fff"; circle(0, 0, w * 0.26);
+    g.fillStyle = col; circle(0, 0, w * 0.16);
+    g.restore();
+  };
+
+  const Y = H * 0.5;
+  glass(300, Y, 190, 300, "#ffb74d", "#e53935");
+  citrus(760, Y - 20, 120, "#f2c230", "#ffe27a");
+  can(1180, Y, 150, 300, "#e53935", -0.12);
+  carton(1600, Y, 190, 300, "#43a047");
+  citrus(2020, Y - 10, 125, "#f28c1e", "#ffb347");
+  glass(2420, Y, 190, 300, "#4fc3f7", "#1e88e5");
+  can(2860, Y, 150, 300, "#26a69a", 0.12);
+  citrus(3260, Y - 20, 115, "#f2c230", "#ffe27a");
+  glass(3640, Y, 190, 300, "#f48fb1", "#8e24aa");
+  ice(3950, Y + 40, 90, 0.4); ice(3880, Y - 70, 70, -0.3);
+
+  // ---- hand-lettered slogans ----
+  const FONT = `"Segoe Script","Brush Script MT","Lucida Handwriting",cursive`;
+  const script = (text: string, x: number, y: number, size: number, col: string) => {
+    g.save(); g.font = `italic ${size}px ${FONT}`;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.shadowColor = "rgba(0,50,80,0.25)"; g.shadowBlur = 10; g.shadowOffsetX = 5; g.shadowOffsetY = 7;
+    g.fillStyle = col; g.fillText(text, x, y); g.restore();
+  };
+  const caps = (text: string, x: number, y: number, size: number, col: string) => {
+    g.save(); g.font = `700 ${size}px Arial, sans-serif`;
+    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = col;
+    try { (g as any).letterSpacing = "14px"; } catch { /* older browsers */ }
+    g.fillText(text, x + 7, y); g.restore();
+  };
+  script("Sip Happy", 900, H * 0.17, 150, "#ff6b57");
+  caps("FRESH  -  FRUITY  -  FIZZY", 900, H * 0.17 + 105, 42, "#2d9cc8");
+  script("Stay Fresh", 2050, H * 0.17, 150, "#0f7a9c");
+  caps("COLD DRINKS  -  ICE  -  JUICE", 2050, H * 0.17 + 105, 42, "#ff6b57");
+  script("Chill Out", 3200, H * 0.17, 150, "#8e44ad");
+  caps("SIP  -  SMILE  -  REPEAT", 3200, H * 0.17 + 105, 42, "#2d9cc8");
+
+  // fine paint grain
+  for (let i = 0; i < 20000; i++) {
+    g.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(120,90,50,0.03)";
+    g.fillRect(rr(0, W), rr(0, H), 2, 2);
+  }
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  const mat = new THREE.MeshStandardMaterial({
+    map: t, roughness: 0.92,
+    emissive: new THREE.Color(0xffffff), emissiveMap: t, emissiveIntensity: 0.35,
+  });
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.2), mat);
+  panel.position.set(34.886, 1.6, (FRONT + END) / 2);
+  panel.rotation.y = -Math.PI / 2;
+  scene.add(panel);
+
+  // cream skirting over the store's green one, from the entrance to the pink stripes
+  const skLen = FRONT - WALL_START;
+  const skirt = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.355, skLen),
+    new THREE.MeshStandardMaterial({ color: 0xeee3d0, roughness: 0.5 })
+  );
+  skirt.position.set(34.9, 0.1775, (FRONT + WALL_START) / 2);
+  scene.add(skirt);
+}
+
+// Right-hand wall past the fridges: light pink and white vertical stripes
+export function buildIceCreamWall(scene: THREE.Scene) {
+  const W = 2176, H = 1024, STRIPES = 20;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  const sw = W / STRIPES;
+  for (let i = 0; i < STRIPES; i++) {
+    g.fillStyle = i % 2 === 0 ? "#f7c6d6" : "#fffafb";
+    g.fillRect(i * sw, 0, sw + 1, H);
+  }
+  // soft shading so it reads as paint, not flat colour
+  const sh = g.createLinearGradient(0, 0, 0, H);
+  sh.addColorStop(0, "rgba(255,255,255,0.18)"); sh.addColorStop(1, "rgba(120,50,80,0.08)");
+  g.fillStyle = sh; g.fillRect(0, 0, W, H);
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 30000; i++) {
+    g.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.04)" : "rgba(120,60,80,0.035)";
+    g.fillRect(rnd() * W, rnd() * H, 2, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  t.wrapS = THREE.RepeatWrapping;
+  t.repeat.set(WALL_LEN / 6.8, 1);   // same stripe width, repeated along the wall
+  const mat = new THREE.MeshStandardMaterial({
+    map: t, roughness: 0.92,
+    emissive: new THREE.Color(0xffffff), emissiveMap: t, emissiveIntensity: 0.3,
+  });
+  // from the end of the fridges (z=-8.05) to the back wall, floor to ceiling
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(WALL_LEN, 3.2), mat);
+  panel.position.set(34.885, 1.6, WALL_Z);
+  panel.rotation.y = -Math.PI / 2;
+  scene.add(panel);
+  // pink skirting instead of green along this stretch
+  const skirt = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.355, WALL_LEN),
+    new THREE.MeshStandardMaterial({ color: 0xf4a7c0, roughness: 0.45 })
+  );
+  skirt.position.set(34.9, 0.1775, WALL_Z);
+  scene.add(skirt);
+  addSign(scene);
+  addFreezers(scene);
+  addWarmWall(scene);
+}

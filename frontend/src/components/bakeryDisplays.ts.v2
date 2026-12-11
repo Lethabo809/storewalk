@@ -1,0 +1,167 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+
+// ---- tweak these ----
+const BACK_WALL_Z = -14.9;
+const START_X = 31.2;     // right end of the bakery, just left of the Stay Cool freezers
+const OFF_WALL = 1.0;     // floor between the back wall and the units
+const GAP = 0.15;         // between units
+const RACK_FILE = "/models/bakery/the_display_rack-lite.glb";
+const CASE_FILE = "/models/bakery/vitrina_de_pan_bakery_display_case-lite.glb";
+const RACK_H = 2.4;
+const CASE_H = 1.4;
+const RACK_TURN = 0;      // quarter turns (0-3) if a model faces the wrong way
+const CASE_TURN = 3;      // curved glass should face you
+const WALL_PAD = 0.6;     // wallpaper runs this far past each end
+const SIGN_W = 5.5, SIGN_H = 1.0, SIGN_Y = 2.55, CEILING_Y = 3.2;
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+function seeded(seed: number) {
+  return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+}
+
+// turn, scale to height h, stand on the floor centred; returns the group and its size
+function prep(root: THREE.Object3D, h: number, turns: number) {
+  const g = new THREE.Group();
+  g.add(root);
+  root.rotation.y = (turns * Math.PI) / 2;
+  g.updateMatrixWorld(true);
+  let b = new THREE.Box3().setFromObject(g);
+  root.scale.multiplyScalar(h / (b.max.y - b.min.y));
+  g.updateMatrixWorld(true);
+  b = new THREE.Box3().setFromObject(g);
+  const c = b.getCenter(new THREE.Vector3());
+  root.position.set(-c.x, -b.min.y, -c.z);
+  g.updateMatrixWorld(true);
+  const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
+  return { g, size };
+}
+
+// brown wood-panel wallpaper on the back wall from x0 to x1, with dark skirting
+function brownWall(scene: THREE.Scene, x0: number, x1: number) {
+  const len = x1 - x0;
+  const W = 2048, H = Math.max(256, Math.round((W * 3.2) / len));
+  const pxm = W / len;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  const rnd = seeded(21);
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#7a4e2d"); bg.addColorStop(1, "#5a3720");
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // vertical boards about 25 cm wide
+  for (let x = 0; x < W; x += pxm * 0.25) {
+    g.fillStyle = "rgba(35,18,8,0.55)"; g.fillRect(x, 0, 3, H);
+    g.fillStyle = "rgba(255,220,180,0.08)"; g.fillRect(x + 3, 0, 2, H);
+  }
+  // wood grain flecks
+  for (let i = 0; i < 20000; i++) {
+    g.fillStyle = rnd() > 0.5 ? "rgba(255,225,190,0.05)" : "rgba(30,15,5,0.06)";
+    g.fillRect(rnd() * W, rnd() * H, 2, 6 + rnd() * 14);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  const mat = new THREE.MeshStandardMaterial({
+    map: t, roughness: 0.85,
+    emissive: new THREE.Color(0xffffff), emissiveMap: t, emissiveIntensity: 0.25,
+  });
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.2), mat);
+  panel.position.set((x0 + x1) / 2, 1.6, BACK_WALL_Z + 0.015);
+  scene.add(panel);
+  const skirt = new THREE.Mesh(
+    new THREE.BoxGeometry(len, 0.355, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0x3e2414, roughness: 0.5 })
+  );
+  skirt.position.set((x0 + x1) / 2, 0.1775, BACK_WALL_Z);
+  scene.add(skirt);
+}
+
+// wooden plank face with carved-look BAKERY letters
+function signFace() {
+  const W = 2048, H = Math.round((W * SIGN_H) / SIGN_W);
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  const rnd = seeded(7);
+  const ph = H / 3;
+  const tones = ["#a8743f", "#9c6a37", "#ad7a45"];
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = tones[i]; g.fillRect(0, i * ph, W, ph);
+    for (let k = 0; k < 60; k++) {
+      const y0 = i * ph + rnd() * ph, f = 110 + rnd() * 60, a = 2 + rnd() * 4;
+      g.strokeStyle = `rgba(70,40,15,${0.08 + rnd() * 0.12})`;
+      g.lineWidth = 1 + rnd() * 2;
+      g.beginPath();
+      for (let x = 0; x <= W; x += 32) {
+        const y = y0 + Math.sin(x / f + k) * a;
+        if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    g.fillStyle = "rgba(40,20,5,0.45)"; g.fillRect(0, i * ph, W, 4);
+  }
+  g.strokeStyle = "#5a3618"; g.lineWidth = 28; g.strokeRect(14, 14, W - 28, H - 28);
+  g.font = `bold ${Math.round(H * 0.68)}px Georgia, "Times New Roman", serif`;
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = "rgba(30,15,5,0.6)"; g.fillText("BAKERY", W / 2 + 6, H / 2 + 12);
+  g.fillStyle = "#fff1d6"; g.fillText("BAKERY", W / 2, H / 2 + 6);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({
+    map: t, roughness: 0.7,
+    emissive: new THREE.Color(0xffffff), emissiveMap: t, emissiveIntensity: 0.3,
+  });
+}
+
+function hangingSign(scene: THREE.Scene, x: number, z: number) {
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7a4f2a, roughness: 0.75 });
+  const face = signFace();
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(SIGN_W, SIGN_H, 0.1),
+    [wood, wood, wood, wood, face, wood]
+  );
+  sign.position.set(x, SIGN_Y, z);
+  scene.add(sign);
+  const top = SIGN_Y + SIGN_H / 2;
+  const wireMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.8, roughness: 0.3 });
+  for (const dx of [-SIGN_W * 0.4, SIGN_W * 0.4]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, CEILING_Y - top), wireMat);
+    w.position.set(x + dx, (top + CEILING_Y) / 2, z);
+    scene.add(w);
+  }
+  const lamp = new THREE.PointLight(0xffd29a, 5, 10, 1.4);
+  lamp.position.set(x, 2.9, z - 0.6);
+  scene.add(lamp);
+}
+
+export async function buildBakery(scene: THREE.Scene, _selectable?: THREE.Object3D[]) {
+  try {
+    const [rg, cg] = await Promise.all([loader.loadAsync(RACK_FILE), loader.loadAsync(CASE_FILE)]);
+    const rack = prep(rg.scene, RACK_H, RACK_TURN);
+    const vcase = prep(cg.scene, CASE_H, CASE_TURN);
+
+    // one row along the back wall: pink cases first (by Stay Cool), then 4 racks going left
+    const row = [vcase, vcase, rack, rack, rack, rack];
+    let x = START_X;
+    let deepest = 0;
+    for (const u of row) {
+      const m = u.g.clone(true);
+      m.position.set(x - u.size.x / 2, 0, BACK_WALL_Z + OFF_WALL + u.size.z / 2);
+      scene.add(m);
+      x -= u.size.x + GAP;
+      deepest = Math.max(deepest, u.size.z);
+    }
+    const endX = x + GAP;
+    console.info("[bakery] x from", endX.toFixed(2), "to", START_X, "rack", rack.size, "case", vcase.size);
+
+    brownWall(scene, endX - WALL_PAD, START_X + WALL_PAD);
+    hangingSign(scene, (endX + START_X) / 2, BACK_WALL_Z + OFF_WALL + deepest + 1.0);
+  } catch (e) {
+    console.error("[bakery] failed", e);
+  }
+}

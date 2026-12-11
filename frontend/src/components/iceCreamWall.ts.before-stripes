@@ -1,0 +1,36 @@
+import * as THREE from "three";
+
+// Right-hand wall past the fridges: light pink and white vertical stripes
+export function buildIceCreamWall(scene: THREE.Scene) {
+  const W = 2176, H = 1024, STRIPES = 20;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  const sw = W / STRIPES;
+  for (let i = 0; i < STRIPES; i++) {
+    g.fillStyle = i % 2 === 0 ? "#f7c6d6" : "#fffafb";
+    g.fillRect(i * sw, 0, sw + 1, H);
+  }
+  // soft shading so it reads as paint, not flat colour
+  const sh = g.createLinearGradient(0, 0, 0, H);
+  sh.addColorStop(0, "rgba(255,255,255,0.18)"); sh.addColorStop(1, "rgba(120,50,80,0.08)");
+  g.fillStyle = sh; g.fillRect(0, 0, W, H);
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 30000; i++) {
+    g.fillStyle = rnd() > 0.5 ? "rgba(255,255,255,0.04)" : "rgba(120,60,80,0.035)";
+    g.fillRect(rnd() * W, rnd() * H, 2, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  const mat = new THREE.MeshStandardMaterial({
+    map: t, roughness: 0.92,
+    emissive: new THREE.Color(0xffffff), emissiveMap: t, emissiveIntensity: 0.3,
+  });
+  // from the end of the fridges (z=-8.05) to the back wall, floor to ceiling
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.2), mat);
+  panel.position.set(34.885, 1.6, -11.45);
+  panel.rotation.y = -Math.PI / 2;
+  scene.add(panel);
+}
