@@ -18,6 +18,8 @@ import { buildAisles, aisleOpen, walkCentre } from "./aisles";
 import { buildCereal } from "./cereal";
 import { buildPantry } from "./pantry";
 import { buildSnacks } from "./snacks";
+import { buildHousehold } from "./household";
+import { buildCosmetics } from "./cosmetics";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
@@ -259,6 +261,8 @@ export default function Store() {
     buildCereal(scene, selectable);
     buildPantry(scene, selectable);
     buildSnacks(scene, selectable);
+    buildHousehold(scene, selectable);
+    buildCosmetics(scene, selectable);
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
@@ -266,6 +270,8 @@ export default function Store() {
       ["1", "FRUIT & VEG", ["FRUIT", "VEGETABLES", "SALADS"], ["HERBS", "POTATOES", "ONIONS"], 0],
       ["2", "BREAKFAST & PANTRY", ["CEREALS", "MILK", "CANNED BEANS"], ["PASTA", "SAUCES", "TINNED FISH"], 4.885],
       ["3", "SNACKS & TREATS", ["PRINGLES", "DORITOS", "LAY'S"], ["PUNGA", "BISCUITS", "NACHOS"], 8.95],
+      ["4", "HOUSEHOLD & CLEANING", ["LAUNDRY", "DISHWASH", "SPRAYS"], ["TOILET PAPER", "PAPER TOWEL", "TOOLS"], 13.015],
+      ["5", "COSMETICS", ["HAND LOTION", "BODY LOTION", "HAIR"], ["BODY WASH", "BODY SPRAY", "SANITISER"], 17.085],
       ["6", "BEVERAGES", ["COLA", "ENERGY DRINKS", "JUICE"], ["SODA", "MONSTER", "RED BULL"], 30],
     ];
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.4, metalness: 0.8 });
@@ -384,7 +390,7 @@ export default function Store() {
       }
       sign.position.set(x, SIGN_Y, 2.2);
       scene.add(sign);
-      if (num === "2" || num === "3") {
+      if (["2", "3", "4", "5"].includes(num)) {
         const rear = sign.clone();
         rear.position.z = -7.25; // back entrance of the aisle
         scene.add(rear);
@@ -887,7 +893,7 @@ export default function Store() {
         display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span>
           StoreWalk
-          {([["Produce", 0, 0], ["Pantry", 4.885, 0], ["Snacks", 8.95, 0], ["Butchery", 8.85, -9.3], ["Bakery", 22, -9.3], ["Beverages", 30, 0]] as const).map(([label, x, z]) => (
+          {([["Produce", 0, 0], ["Pantry", 4.885, 0], ["Snacks", 8.95, 0], ["Household", 13.015, 0], ["Cosmetics", 17.085, 0], ["Butchery", 8.85, -9.3], ["Bakery", 22, -9.3], ["Beverages", 30, 0]] as const).map(([label, x, z]) => (
             <button key={label} onClick={() => walkRef.current(x, z)}
               style={{ marginLeft: 8, padding: "4px 10px", borderRadius: 8, fontSize: 13,
                 border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20" }}>

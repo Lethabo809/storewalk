@@ -13,7 +13,7 @@ const SIDES = [
   { wall: 2, dir: -1, turn: Math.PI, items: [chip("sn4", 0.32), chip("sn5", 0.32), chip("sn6", 0.3), OREO] },
 ];
 
-function stand(src: THREE.Object3D) {
+export function stand(src: THREE.Object3D) {
   const s = new THREE.Box3().setFromObject(src).getSize(new THREE.Vector3());
   if (s.y >= Math.min(s.x, s.z)) return src; // already standing
   const g = src.clone(true);
