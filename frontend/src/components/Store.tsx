@@ -95,7 +95,7 @@ export default function Store() {
   const trayItemsRef = useRef<THREE.Mesh[]>([]);
   const flyRef = useRef<((from: THREE.Vector3, to: THREE.Vector3, color: number, id?: string) => void) | null>(null);
   const pickPosRef = useRef<THREE.Vector3 | null>(null);
-  const walkRef = useRef<(x: number) => void>(() => {});
+  const walkRef = useRef<(x: number, z?: number) => void>(() => {});
   const actionsRef = useRef<{ returnItem: (id: string, from: THREE.Vector3) => void }>({
     returnItem: () => {},
   });
@@ -496,10 +496,10 @@ export default function Store() {
     let yaw = 0;
     let pitch = 0;
     let path: { x: number; z: number }[] = [];
-    walkRef.current = (target) => {
+    walkRef.current = (target, endZ = 0) => {
       const { x, z } = camera.position;
       const from = z >= 2.5 ? x : Math.round(x / 6) * 6;
-      path = [{ x: from, z }, { x: from, z: 4 }, { x: target, z: 4 }, { x: target, z: 0 }];
+      path = [{ x: from, z }, { x: from, z: 4 }, { x: target, z: 4 }, { x: target, z: endZ }];
     };
     // Open floor: the front and back passages, and inside each aisle
     const walkable = (x: number, z: number) => insideWalkable(x, z) || outside.walkable(x, z);
@@ -872,8 +872,8 @@ export default function Store() {
         display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span>
           StoreWalk
-          {([["Produce", 0], ["Beverages", 30]] as const).map(([label, x]) => (
-            <button key={label} onClick={() => walkRef.current(x)}
+          {([["Produce", 0, 0], ["Butchery", 10, -7], ["Bakery", 22, -7], ["Beverages", 30, 0]] as const).map(([label, x, z]) => (
+            <button key={label} onClick={() => walkRef.current(x, z)}
               style={{ marginLeft: 8, padding: "4px 10px", borderRadius: 8, fontSize: 13,
                 border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20" }}>
               {label}
