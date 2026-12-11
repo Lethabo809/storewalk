@@ -343,6 +343,7 @@ export async function buildBakery(scene: THREE.Scene, selectable: THREE.Object3D
     });
 
     brownWall(scene, endX - WALL_PAD, WALL_RIGHT_X);
+    (window as any).__bakeryLeftX = endX - WALL_PAD;
     buildBakeryAmbience(scene, { startX: START_X, endX, wallRightX: WALL_RIGHT_X, backWallZ: BACK_WALL_Z, offWall: OFF_WALL, deepest, units: unitBoxes });
   } catch (e) {
     console.error("[bakery] failed", e);

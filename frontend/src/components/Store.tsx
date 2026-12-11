@@ -12,6 +12,7 @@ import { buildBakery } from "./bakeryDisplays";
 import { buildBeverageDecor } from "./beverageDecor";
 import { buildBeverageWall } from "./beverageWall";
 import { buildIceCreamWall } from "./iceCreamWall";
+import { buildButchery } from "./butchery";
 import { INFO } from "@/data/productInfo";
 import { buildEnvironment, enableShadows, productGeometry, sizeOf } from "./storeEnv";
 import { buildProduceAisle } from "./produceAisle";
@@ -237,6 +238,7 @@ export default function Store() {
     buildBeverageDecor(scene);
     buildBeverageWall(scene);
     buildIceCreamWall(scene);
+    buildButchery(scene);
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed

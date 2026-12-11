@@ -218,7 +218,7 @@ export function buildBackWall(scene: THREE.Scene, width: number, height: number,
     new THREE.MeshBasicMaterial({ map: makeBackWallTexture() })
   );
   mesh.position.set(0, height / 2, z);
-  scene.add(mesh);
+  // scene.add(mesh);
 }
 
 // ---------------- green fascia strip along both sides ----------------

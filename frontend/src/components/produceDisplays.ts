@@ -290,7 +290,7 @@ const PRODUCT_OF: Record<string, string> = {
 
 export function buildProduceDisplays(scene: THREE.Scene, pickables?: THREE.Object3D[]) {
   buildWalls(scene);
-  buildBackWall(scene, WALL_X * 2, WALL_H, WALL_Z - WALL_LEN / 2 + 0.02); // tweak the z if it floats or hides
+  // buildBackWall(scene, WALL_X * 2, WALL_H, WALL_Z - WALL_LEN / 2 + 0.02); // tweak the z if it floats or hides
   SLOTS.forEach(async (slot, i) => {
     try {
       const crate = await buildCrate(ITEMS[slot.item], 1000 + i * 97, LABELS[slot.item], slot.side, slot.item);
