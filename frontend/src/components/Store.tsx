@@ -249,20 +249,33 @@ export default function Store() {
     }
 
     buildProduceAisle(scene, PRODUCTS);
-    buildProduceDisplays(scene, selectable);
-    buildBeverageFridges(scene, selectable);
-    buildBakery(scene, selectable);
-    buildBeverageDecor(scene);
-    buildBeverageWall(scene);
-    buildIceCreamWall(scene);
-    buildButchery(scene, selectable);
-    buildAisleSign(scene);
-    buildAisles(scene);
-    buildCereal(scene, selectable);
-    buildPantry(scene, selectable);
-    buildSnacks(scene, selectable);
-    buildHousehold(scene, selectable);
-    buildCosmetics(scene, selectable);
+    const jobs: (() => unknown)[] = [
+      () => buildProduceDisplays(scene, selectable),
+      () => buildBeverageFridges(scene, selectable),
+      () => buildBakery(scene, selectable),
+      () => buildBeverageDecor(scene),
+      () => buildBeverageWall(scene),
+      () => buildIceCreamWall(scene),
+      () => buildButchery(scene, selectable),
+      () => buildAisleSign(scene),
+      () => buildAisles(scene),
+      () => buildCereal(scene, selectable),
+      () => buildPantry(scene, selectable),
+      () => buildSnacks(scene, selectable),
+      () => buildHousehold(scene, selectable),
+      () => buildCosmetics(scene, selectable),
+    ];
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      // Phones: one section at a time, so Safari never holds everything in memory at once
+      (async () => {
+        for (const j of jobs) {
+          try { await j(); } catch (e) { console.error(e); }
+          await new Promise((r) => setTimeout(r, 150));
+        }
+      })();
+    } else {
+      jobs.forEach((j) => j());
+    }
 
     // ---- Realistic hanging aisle signs: number tab, white label boxes, logo ----
     const SIGN_W = 2.2, SIGN_H = 1.1, SIGN_Y = 2.45, CABLE = 0.35; // tweak these if needed
