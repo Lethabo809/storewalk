@@ -26,6 +26,35 @@ export function stand(src: THREE.Object3D) {
   return holder;
 }
 
+// Draw one model at many spots: one InstancedMesh per model part instead of one copy per spot.
+export function placeInstanced(
+  src: THREE.Object3D,
+  spots: THREE.Vector3[],
+  pid: string,
+  scene: THREE.Scene,
+  selectable: THREE.Object3D[]
+) {
+  if (!spots.length) return;
+  src.updateMatrixWorld(true);
+  const inv = src.matrixWorld.clone().invert();
+  const place = new THREE.Matrix4();
+  const out = new THREE.Matrix4();
+  src.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const rel = inv.clone().multiply(m.matrixWorld); // part's offset inside the model
+    const im = new THREE.InstancedMesh(m.geometry, m.material, spots.length);
+    spots.forEach((p, i) => {
+      place.compose(p, src.quaternion, src.scale);
+      im.setMatrixAt(i, out.multiplyMatrices(place, rel));
+    });
+    im.instanceMatrix.needsUpdate = true;
+    (im as any).computeBoundingSphere?.();
+    scene.add(im);
+    tag(im, pid, selectable);
+  });
+}
+
 export async function buildSnacks(scene: THREE.Scene, selectable: THREE.Object3D[] = []) {
   const loader = new GLTFLoader();
   const models: Record<string, THREE.Object3D> = {};
@@ -62,20 +91,19 @@ export async function buildSnacks(scene: THREE.Scene, selectable: THREE.Object3D
       const h = new THREE.Box3().setFromObject(t.obj).getSize(new THREE.Vector3()).y;
       const usable = it.bays * BAY - 0.1;
       const n = Math.min(it.bays * 6, Math.max(1, Math.floor(usable / (t.w * 1.04))));
+      const spots: THREE.Vector3[] = [];
       for (const sy of SHELF_YS) {
         for (let k = 0; k < n; k++) {
           for (let level = 0; level < it.stack; level++) {
-            const p = t.obj.clone(true);
-            p.position.set(
+            spots.push(new THREE.Vector3(
               faceX - side.dir * (0.06 + t.d / 2),
               sy + 0.015 + level * h,
               zFront - 0.05 - (k + 0.5) * (usable / n)
-            );
-            scene.add(p);
-            tag(p, it.pid, selectable);
+            ));
           }
         }
       }
+      placeInstanced(t.obj, spots, it.pid, scene, selectable);
     }
   }
   stamp("snacks placed");

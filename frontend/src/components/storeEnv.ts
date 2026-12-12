@@ -193,7 +193,7 @@ export function buildEnvironment(scene: THREE.Scene, renderer: THREE.WebGLRender
   scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b2a8, BASE_LIGHT));
 
   // Shadows: one soft light from above does all the shadow work (cheap on phones)
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !window.matchMedia("(pointer: coarse)").matches;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const shadowLight = new THREE.DirectionalLight(0xffffff, 0.45);
   shadowLight.position.set(18, 12, -1);

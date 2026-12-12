@@ -192,8 +192,8 @@ export default function Store() {
     camera.rotation.order = "YXZ";
     camera.position.set(15, 1.6, 18.2);
     scene.add(camera);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const renderer = new THREE.WebGLRenderer({ antialias: !window.matchMedia("(pointer: coarse)").matches });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.matchMedia("(pointer: coarse)").matches ? 1.25 : 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     mount.appendChild(renderer.domElement);
 
@@ -940,7 +940,7 @@ export default function Store() {
                       : new THREE.Vector3()
                   )
                 }
-                style={{ pointerEvents: "auto", width: 24, height: 24, borderRadius: 6,
+                style={{ pointerEvents: "auto", width: 40, height: 40, borderRadius: 8,
                   border: "1px solid #b71c1c", background: "#fff", color: "#b71c1c",
                   fontSize: 16, lineHeight: 1, padding: 0, cursor: "pointer" }}>
                 −
@@ -948,7 +948,7 @@ export default function Store() {
               <button
                 onClick={() => addOne(p.id)}
                 disabled={(stock[p.id] ?? 0) === 0}
-                style={{ pointerEvents: "auto", width: 24, height: 24, borderRadius: 6,
+                style={{ pointerEvents: "auto", width: 40, height: 40, borderRadius: 8,
                   border: "1px solid #1b5e20", background: "#fff", color: "#1b5e20",
                   fontSize: 16, lineHeight: 1, padding: 0,
                   cursor: (stock[p.id] ?? 0) === 0 ? "default" : "pointer",
@@ -965,17 +965,6 @@ export default function Store() {
         </div>
       )}
 
-      <div
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); moveStick(e); }}
-        onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) moveStick(e); }}
-        onPointerUp={resetStick}
-        onPointerCancel={resetStick}
-        style={{ position: "absolute", left: 24, bottom: 32, width: 120, height: 120,
-          borderRadius: "50%", background: "rgba(0,0,0,0.15)", touchAction: "none" }}
-      >
-        <div style={{ position: "absolute", left: 40 + knob.x, top: 40 + knob.y, width: 40, height: 40,
-          borderRadius: "50%", background: "rgba(27,94,32,0.85)" }} />
-      </div>
 
       {pendingReturn && !showTrolley && (
         <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 20,

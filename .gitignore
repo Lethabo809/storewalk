@@ -1,1 +1,5 @@
 backend/venv/
+
+*.before-*
+__pycache__/
+venv/

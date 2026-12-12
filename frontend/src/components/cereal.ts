@@ -1,3 +1,4 @@
+import { placeInstanced } from "./instancing";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { AISLE_WALLS, AISLE_FRONT_Z, AISLE_END_Z } from "./aisles";
@@ -122,20 +123,19 @@ export async function buildCereal(scene: THREE.Scene, selectable: THREE.Object3D
     const usable = secLen - 0.1;
     const n = Math.max(1, Math.floor(usable / (t.w * 1.04)));
     const step = usable / n;
+    const spots: THREE.Vector3[] = [];
     SHELF_YS.forEach((sy) => {
       for (let k = 0; k < n; k++) {
         for (let r = 0; r < ROWS; r++) {
-          const p = t.obj.clone(true);
-          p.position.set(
+          spots.push(new THREE.Vector3(
             faceX - EDGE_GAP - t.d / 2 - r * (t.d + 0.03),
             sy + 0.015,
             zFront - 0.05 - (k + 0.5) * step
-          );
-          group.add(p);
-          tag(p, sec.pid, selectable);
+          ));
         }
       }
     });
+    placeInstanced(t.obj, spots, sec.pid, group, selectable, tag);
   });
   scene.add(group);
   stamp("cereal placed");
