@@ -5,7 +5,7 @@ export const PRODUCE_END_Z = -8.2;
 export const CROP_PRODUCE_ART = true;
 
 export function stamp(msg: string) {
-  if (typeof document === "undefined" || !document.body) return;
+  if (typeof document === "undefined" || !document.body || !location.search.includes("debug")) return;
   let box = document.getElementById("sw-stamp");
   if (!box) {
     box = document.createElement("div");
