@@ -116,6 +116,7 @@ export default function Store() {
   const [orderMsg, setOrderMsg] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(true);
+  const [loading, setLoading] = useState(() => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches);
   const [pendingReturn, setPendingReturn] = useState<string | null>(null);
   const [addQty, setAddQty] = useState(1);
   const returnPosRef = useRef<THREE.Vector3 | null>(null);
@@ -268,10 +269,13 @@ export default function Store() {
     if (window.matchMedia("(pointer: coarse)").matches) {
       // Phones: one section at a time, so Safari never holds everything in memory at once
       (async () => {
-        for (const j of jobs) {
-          try { await j(); } catch (e) { console.error(e); }
+        // Aisles first; fresh produce and fridges last
+        const order = [8, 7, 9, 10, 11, 12, 13, 6, 2, 3, 4, 5, 0, 1];
+        for (const i of order) {
+          try { await jobs[i](); } catch (e) { console.error(e); }
           await new Promise((r) => setTimeout(r, 150));
         }
+        setLoading(false);
       })();
     } else {
       jobs.forEach((j) => j());
@@ -836,6 +840,15 @@ export default function Store() {
   return (
     <div style={{ position: "fixed", inset: 0 }}>
       <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+      {loading && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 30, display: "flex", alignItems: "center",
+          justifyContent: "center", background: "#f4f1ea", color: "#1b5e20", textAlign: "center" }}>
+          <div>
+            <div style={{ fontSize: 24, fontWeight: 800 }}>StoreWalk</div>
+            <div style={{ marginTop: 8, color: "#555" }}>Loading store…</div>
+          </div>
+        </div>
+      )}
       {showIntro && (
         <div style={{ position: "absolute", inset: 0, zIndex: 20, display: "flex", alignItems: "center",
           justifyContent: "center", padding: 20, background: "rgba(0,0,0,0.35)" }}>
