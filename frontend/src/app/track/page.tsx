@@ -29,7 +29,7 @@ export default function Track() {
     const load = async () => {
       try {
         const res = await fetch(
-          `http://${window.location.hostname}:8000/api/orders/${order.replace("o", "")}/status`
+          `${process.env.NEXT_PUBLIC_API_URL ?? "http://" + window.location.hostname + ":8000"}/api/orders/${order.replace("o", "")}/status`
         );
         if (!res.ok) return setMessage("Order not found.");
         setStatus((await res.json()).status);

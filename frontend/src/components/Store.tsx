@@ -67,7 +67,7 @@ function drawLabel(canvas: HTMLCanvasElement, color: number, id: string, name: s
 const LEVEL_Y = [0.4, 1.0, 1.6];
 
 const api = (path: string, init?: RequestInit) =>
-  fetch(`http://${window.location.hostname}:8000${path}`, init);
+  fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://" + window.location.hostname + ":8000"}${path}`, init);
 
 const post = (path: string, body: object) =>
   api(path, {
@@ -157,7 +157,7 @@ export default function Store() {
     let timer: ReturnType<typeof setTimeout>;
     let closed = false;
     const connect = () => {
-      ws = new WebSocket(`ws://${window.location.hostname}:8000/ws`);
+      ws = new WebSocket(`${(process.env.NEXT_PUBLIC_API_URL ?? "http://" + window.location.hostname + ":8000").replace(/^http/, "ws")}/ws`);
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
         if (msg.type === "stock") setStock(msg.stock);

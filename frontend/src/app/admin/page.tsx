@@ -15,7 +15,7 @@ type Order = {
 };
 
 const api = (path: string, init?: RequestInit) =>
-  fetch(`http://${window.location.hostname}:8000${path}`, init);
+  fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://" + window.location.hostname + ":8000"}${path}`, init);
 
 const money = (cents: number) => `R ${(cents / 100).toFixed(2)}`;
 

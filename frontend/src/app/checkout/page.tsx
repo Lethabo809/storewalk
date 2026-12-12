@@ -9,7 +9,7 @@ type Order = {
 };
 
 const api = (path: string, init?: RequestInit) =>
-  fetch(`http://${window.location.hostname}:8000${path}`, init);
+  fetch(`${process.env.NEXT_PUBLIC_API_URL ?? "http://" + window.location.hostname + ":8000"}${path}`, init);
 const money = (cents: number) => `R ${(cents / 100).toFixed(2)}`;
 const field = { display: "block", width: "100%", boxSizing: "border-box" as const, padding: 10,
   margin: "4px 0 12px", borderRadius: 8, border: "1px solid #999", fontSize: 16,
