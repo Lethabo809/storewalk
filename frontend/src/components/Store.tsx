@@ -249,6 +249,21 @@ export default function Store() {
       scene.add(led);
     }
 
+    let pendingLoads = 0;
+    const M = THREE.DefaultLoadingManager;
+    const origStart = M.itemStart.bind(M);
+    const origEnd = M.itemEnd.bind(M);
+    M.itemStart = (u: string) => { pendingLoads++; origStart(u); };
+    M.itemEnd = (u: string) => { pendingLoads--; origEnd(u); };
+    // Resolves once nothing has been loading for 1.5 s (gives up after 120 s)
+    const idle = async () => {
+      const t0 = performance.now();
+      let calm = 0;
+      while (calm < 1500 && performance.now() - t0 < 120000) {
+        await new Promise((r) => setTimeout(r, 250));
+        calm = pendingLoads === 0 ? calm + 250 : 0;
+      }
+    };
     buildProduceAisle(scene, PRODUCTS);
     const jobs: (() => unknown)[] = [
       () => buildProduceDisplays(scene, selectable),
@@ -275,6 +290,7 @@ export default function Store() {
           try { await jobs[i](); } catch (e) { console.error(e); }
           await new Promise((r) => setTimeout(r, 150));
         }
+        await idle();
         setLoading(false);
       })();
     } else {
