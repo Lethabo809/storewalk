@@ -192,8 +192,8 @@ export default function Store() {
     camera.rotation.order = "YXZ";
     camera.position.set(15, 1.6, 18.2);
     scene.add(camera);
-    const renderer = new THREE.WebGLRenderer({ antialias: !window.matchMedia("(pointer: coarse)").matches });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.matchMedia("(pointer: coarse)").matches ? 1.25 : 2));
+    const renderer = new THREE.WebGLRenderer({ antialias: !window.matchMedia("(pointer: coarse)").matches, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.matchMedia("(pointer: coarse)").matches ? 1 : 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     mount.appendChild(renderer.domElement);
 
